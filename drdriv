@@ -1,0 +1,5376 @@
+; ============================================================
+;  Dr. Driving Lite  -  HI-RES EDITION  (640x400, 256 colours)
+;  Phase 1 + 2 + 3.  First-person graphics that follow the
+;  figures of the project document.
+;
+;  NASM, DOS .COM file, real mode, VESA mode 100h (640x400x256).
+;  Build :  nasm -f bin drdrive.asm -o drdrive.com
+;  Run   :  drdrive.com      (DOSBox:  cycles=max )
+;
+;  MENU      1 Highway   2 Parking   ESC quit
+;  HIGHWAY   Up accelerate (hold)     Space brake to 0
+;            Left / Right change lane Down reverse (speed 0 only)
+;  PARKING   Up / Space / Down as above
+;            Left / Right slide the car sideways (hold)
+;  C         change camera: cockpit view / behind the car
+;  The steering wheel turns while you steer.
+; ============================================================
+
+bits 16
+cpu 386
+org 100h
+    jmp start
+
+; ---------------- palette (index names are generated) -------
+%assign PALN 0
+%macro PAL 4
+%1 equ PALN
+    db (%2>>2),(%3>>2),(%4>>2)
+%assign PALN PALN+1
+%endmacro
+
+palette:
+    PAL P_BLACK,   0,   0,   0
+    PAL P_SKY0,   40, 104, 200      ; deep blue overhead ...
+    PAL P_SKY1,   56, 120, 210
+    PAL P_SKY2,   74, 138, 218
+    PAL P_SKY3,   96, 156, 226
+    PAL P_SKY4,  122, 174, 232
+    PAL P_SKY5,  152, 192, 236
+    PAL P_SKY6,  186, 210, 236
+    PAL P_SKY7,  222, 224, 226      ; ... to a pale haze at the horizon
+    PAL P_ASPH1,  80,  82,  90
+    PAL P_ASPH2,  90,  92, 100
+    PAL P_ASPH3,  99, 101, 109
+    PAL P_SIDEA, 162, 162, 168
+    PAL P_SIDEB, 150, 150, 156
+    PAL P_WHITE, 255, 255, 255
+    PAL P_OR1,   244, 156,  56
+    PAL P_OR2,   234, 128,  30
+    PAL P_OR3,   214, 106,  18
+    PAL P_OR4,   188,  86,  12
+    PAL P_ORHI,  255, 200, 130
+    PAL P_DASH,   30,  30,  38
+    PAL P_DASHTOP,64,  64,  74
+    PAL P_YELLOW,255, 214,  60
+    PAL P_RED,   232,  70,  40
+    PAL P_TRACK,  22,  22,  26
+    PAL P_GREEN,  60, 200,  90
+    PAL P_GREEND, 30,  98,  56
+    PAL P_LGRAY, 200, 200, 205
+    PAL P_WHEEL,  22,  22,  28
+    PAL P_WHEEL2, 54,  54,  64
+    PAL P_HUB,    96,  96, 104
+    PAL P_LOT,   118, 116, 124
+    PAL P_LOT2,  110, 108, 116
+    PAL P_BAY,    48, 110,  80
+    PAL P_CONE,  240, 110,  30
+    PAL P_CONEW, 245, 245, 245
+    PAL P_SENY,  230, 200,  40
+    PAL P_SENOFF, 50,  50,  44
+    PAL P_PILL,   24,  24,  32
+    PAL P_HAZ,   160, 178, 204
+    PAL P_HAZ2,  138, 158, 190
+    PAL P_WA,    150, 162, 190
+    PAL P_WB,    208, 178, 150
+    PAL P_WC,    186, 192, 204
+    PAL P_WD,    226, 214, 190
+    PAL P_WBASE, 110,  72,  66
+    PAL P_WIN,   100, 120, 165
+    PAL P_WINL,  250, 226, 142
+    PAL P_WINH,  140, 162, 208
+    PAL P_WROOF, 236, 236, 242
+    PAL P_WSEAM,  96, 102, 124
+    PAL P_PANEL,  34,  26,  22
+    PAL P_ARRDIM, 92,  66,  56
+    PAL P_ARRLIT,255, 206, 130
+    PAL P_LANEHI,200, 112,  36
+    PAL P_HAZD,  130,  40,  40
+    PAL P_BOX,    66,  66,  78
+    PAL P_BOXF,   46,  46,  58
+    PAL P_DOT1,  170, 124,  44
+    PAL P_DOT2,   44, 112, 168
+    PAL P_DOT3,   44, 142,  80
+    PAL P_DOT4,  166,  56,  56
+    PAL P_TREE,   96, 150, 100
+    PAL P_TREED,  78, 128,  86
+    PAL P_TREEL, 116, 170, 118
+    PAL P_FENCE, 128, 146, 134
+    PAL P_FENCED, 92, 108,  98
+    PAL P_SHADOW, 58,  58,  66
+    PAL P_TIRE,   18,  18,  22
+    PAL P_GLASS,  30,  42,  76
+    PAL P_GLASSH, 78, 100, 140
+    PAL P_TAIL,  230,  40,  44
+    PAL P_TAILH, 255, 150, 140
+    PAL P_PLATE, 238, 238, 228
+    PAL P_BUMP,   40,  40,  46
+    PAL P_BLUEC,  40,  90, 200
+    PAL P_BLUEC2, 26,  60, 150
+    PAL P_BLUEC3, 84, 134, 232
+    PAL P_TEALC,  30, 160, 150
+    PAL P_TEALC2, 20, 110, 105
+    PAL P_TEALC3, 72, 204, 192
+    PAL P_WHITEC,235, 235, 240
+    PAL P_WHITEC2,170, 174, 188
+    PAL P_WHITEC3,252, 252, 255
+    PAL P_REDC,  190,  50,  50
+    PAL P_REDC2, 128,  32,  36
+    PAL P_REDC3, 226,  92,  86
+    PAL P_GREENC, 60, 140,  70
+    PAL P_GREENC2,38,  96,  50
+    PAL P_GREENC3,98, 182, 108
+    PAL P_NEEDLE,255,  64,  44
+    PAL P_DIAL,   70,  70,  78
+    PAL P_BARBG,  30,  30,  36
+    PAL P_PLAYC, 236, 120,  24      ; our own car (chase view)
+    PAL P_PLAYC2,168,  74,  12
+    PAL P_PLAYC3,255, 178,  96
+    PAL P_BRAKE, 255, 130, 110      ; brake lights on
+    PAL P_HAZ3,  184, 198, 220      ; far skyline, lightest
+    PAL P_HILL,  132, 168, 160      ; distant hills
+    PAL P_HILL2, 110, 148, 146
+    PAL P_SUN,   255, 250, 228
+    PAL P_SUNG,  255, 230, 168
+    PAL P_CLOUD, 252, 252, 255
+    PAL P_CLOUDS,206, 216, 232      ; cloud underside
+    PAL P_GL_L,   58, 104, 150      ; glass tower (frame)
+    PAL P_GL_S,   44,  84, 126
+    PAL P_GLW,   128, 184, 226      ; glass panes
+    PAL P_GLW2,  196, 226, 246      ; sky reflection
+    PAL P_BR_L,  176,  92,  70      ; brick
+    PAL P_BR_S,  142,  70,  56
+    PAL P_CR_L,  234, 220, 190      ; cream office
+    PAL P_CR_S,  198, 184, 156
+    PAL P_CO_L,  172, 176, 186      ; concrete
+    PAL P_CO_S,  140, 144, 156
+    PAL P_TE_L,   86, 168, 160      ; teal modern
+    PAL P_TE_S,   64, 134, 130
+    PAL P_AWR,   212,  58,  54      ; shop awnings
+    PAL P_AWG,    48, 150,  88
+    PAL P_AWB,    50, 102, 192
+    PAL P_AWY,   238, 180,  36
+    PAL P_SHOP,   36,  46,  64      ; shop window
+    PAL P_SHOPL, 252, 216, 140      ; lit shop window
+    PAL P_CAP,    80,  86, 100      ; shadow under the roof edge
+    PAL P_RTOP,  118, 122, 134      ; rooftop units
+palette_end:
+%if PALN > 128
+%error palette too big
+%endif
+    times (128*3 - (palette_end-palette)) db 0
+
+; ---------------- layout / game constants -------------------
+H0          equ 174             ; horizon row (y)
+ZK4         equ 2C00h           ; 76800 = 1:2C00  -> r4 = 76800 / z8
+ZKP2        equ 40400           ; parking: row = ZKP2 / z (cm)
+NCARS       equ 4
+CARSZ       equ 6               ; lane, colour, z8(word), done, pad
+ZFAR8       equ 13600           ; z is kept in 1/8 units
+ZGONE8      equ 112
+ZHIT8       equ 368
+ACC         equ 26              ; full-throttle acceleration (1/16 km/h per tick)
+BRK         equ 50              ; full braking force
+BRKR        equ 6               ; braking force builds up by this per tick
+DRAG        equ 1               ; slow roll-off when the pedal is released
+RACC        equ 18              ; reverse acceleration (was 12)
+RBRK        equ 80              ; reverse braking
+MAXH        equ 1920            ; 120 km/h
+MAXP        equ 240             ; 15 km/h in the car park
+DISTT       equ 4800
+REVD        equ 800
+FUELT       equ 26000           ; fuel drains faster: pick up cans!
+TIME_DIV    equ 48
+SCORE_M     equ 10
+CRASH_PEN   equ 50
+FUEL_ADD    equ 35              ; one fuel can
+FUEL_BONUS  equ 20              ; score for a can
+PK_PEN      equ 150             ; parking: points lost per touch
+PK_MAXT     equ 3               ; parking: this many touches = failed
+PK_TIME     equ 75              ; parking: time (same units as the bar)
+PK_X0       equ -200            ; parking: start off to the left
+PK_ROLL     equ 120             ; parking: speed (7.5 km/h) for full steering
+LEVEL_DIST  equ 1000
+WRAP        equ 24576           ; world wrap (1/8 units), multiple of 1024 and 384
+PAT_LEN     equ 12
+WCX         equ 572             ; steering wheel centre
+WCY         equ 360
+WRO         equ 86
+WRI         equ 70
+MAXS        equ 96              ; steering target (1/16 table steps)
+CAMV        equ 80              ; camera: max lateral speed (1/16 cam units / tick)
+CAMA        equ 6               ; camera: max change of that speed per tick
+CAMMIN      equ 3               ; camera: minimum speed while still moving
+PVX         equ 40              ; parking: side speed (1/16 cm / tick)
+PVA         equ 4               ; parking: side acceleration
+PIT_DIV     equ 17025           ; 1193182 / 17025 = 70.08 Hz game clock
+DASH_Y      equ 334             ; first row of the cached dashboard
+DASH_OFF    equ (DASH_Y-300)*640
+DASH_LEN    equ (400-DASH_Y)*640
+MAXCATCH    equ 4               ; max logic steps per drawn frame
+KEY_C       equ 2Eh             ; C = change camera
+PZ_R4       equ 380             ; chase view: our car's rear on this half row
+PZ8         equ 76800/PZ_R4     ; ... which is this depth (1/8 units)
+CHASE_ROWS  equ 225             ; chase view: road down to the bottom row
+CHASE_PK    equ 700             ; parking chase: camera this far behind (cm)
+
+PK_HW       equ 90
+PK_REAR     equ 250
+PK_FRONT    equ 180
+BAY_X1      equ 105             ; bay half width: only 15 cm spare a side
+BAY_Z0      equ 600
+BAY_Z1      equ 1100            ; 70 cm of play front to back
+NOBJ        equ 9
+OBJSZ       equ 12
+
+%macro RECT 5
+    mov ax, %1
+    mov bx, %2
+    mov cx, %3
+    mov dx, %4
+    mov si, %5
+    call rect
+%endmacro
+
+; ============================================================
+;  MAIN
+; ============================================================
+start:
+    cld
+    mov ax, cs
+    add ax, 1000h
+    mov [bufseg], ax            ; 4 x 64K back buffer after our segment
+
+    mov ax, 1130h               ; BIOS 8x16 font -> fontbuf
+    mov bh, 6
+    int 10h
+    push ds
+    mov ax, es
+    mov ds, ax
+    mov si, bp
+    push cs
+    pop es
+    mov di, fontbuf
+    mov cx, 2048
+    rep movsw
+    pop ds
+
+    push cs
+    pop es
+    mov ax, 4F01h               ; mode info -> window granularity
+    mov cx, 100h
+    mov di, modeinfo
+    int 10h
+    cmp ax, 004Fh
+    jne novbe
+    mov cx, [modeinfo+4]
+    or cx, cx
+    jnz .g
+    mov cx, 64
+.g: mov ax, 64
+    xor dx, dx
+    div cx
+    mov [bank_unit], ax
+    mov ax, 4F02h               ; 640x400x256
+    mov bx, 100h
+    int 10h
+    cmp ax, 004Fh
+    jne novbe
+
+    push cs
+    pop es
+    xor bx, bx
+    mov cx, 128
+    mov dx, palette
+    mov ax, 1012h
+    int 10h
+
+    call init_tables
+    call draw_cockpit_static    ; draw the fixed dashboard once ...
+    call save_dash              ; ... and keep a copy of it
+
+    mov ax, 3509h               ; keyboard interrupt
+    int 21h
+    mov [old9], bx
+    mov [old9+2], es
+    mov dx, int9
+    mov ax, 2509h
+    int 21h
+
+    mov ax, 3508h               ; timer interrupt -> 70 Hz game clock
+    int 21h
+    mov [old8], bx
+    mov [old8+2], es
+    mov dx, int8
+    mov ax, 2508h
+    int 21h
+    cli
+    mov al, 34h                 ; mode 2: the count can be read back
+    out 43h, al
+    mov ax, PIT_DIV
+    out 40h, al
+    mov al, ah
+    out 40h, al
+    sti
+
+main_menu:
+    call menu                   ; AL = 0 quit, 1 highway, 2 parking
+    or al, al
+    jz quit
+    cmp al, 1
+    jne .park
+    call run_highway
+    jmp main_menu
+.park:
+    call run_parking
+    jmp main_menu
+
+novbe:
+    mov ax, 0003h
+    int 10h
+    mov dx, s_novbe
+    mov ah, 9
+    int 21h
+    mov ax, 4C01h
+    int 21h
+
+quit:
+    cli                         ; PIT back to 18.2 Hz
+    mov al, 36h
+    out 43h, al
+    xor al, al
+    out 40h, al
+    out 40h, al
+    sti
+    push ds
+    mov dx, [old8]
+    mov ds, [old8+2]
+    mov ax, 2508h
+    int 21h
+    pop ds
+    push ds
+    mov dx, [old9]
+    mov ds, [old9+2]
+    mov ax, 2509h
+    int 21h
+    pop ds
+    mov ax, 0003h
+    int 10h
+    mov ax, 4C00h
+    int 21h
+
+; ============================================================
+;  KEYBOARD INTERRUPT   keys[] = held, keys_new[] = just pressed
+; ============================================================
+int9:
+    push ax
+    push bx
+    push ds
+    mov ax, cs
+    mov ds, ax
+    in al, 60h
+    cmp al, 0E0h
+    je .eoi
+    mov bl, al
+    and bl, 7Fh
+    xor bh, bh
+    test al, 80h
+    jnz .up
+    cmp byte [keys+bx], 0
+    jne .held
+    mov byte [keys_new+bx], 1
+    mov byte [any_key], 1
+.held:
+    mov byte [keys+bx], 1
+    jmp .eoi
+.up:
+    mov byte [keys+bx], 0
+.eoi:
+    mov al, 20h
+    out 20h, al
+    pop ds
+    pop bx
+    pop ax
+    iret
+
+; ============================================================
+;  TIMER INTERRUPT  (PIT at 70 Hz; the BIOS clock is chained
+;  at its normal 18.2 Hz so the DOS time stays right)
+; ============================================================
+int8:
+    push ax
+    push ds
+    mov ax, cs
+    mov ds, ax
+    inc word [ticks]
+    add word [pit_acc], PIT_DIV
+    pop ds
+    pop ax
+    jc .chain                   ; pop leaves the flags alone
+    push ax
+    mov al, 20h
+    out 20h, al
+    pop ax
+    iret
+.chain:
+    jmp far [cs:old8]
+
+; wait_tick  -> AX = game ticks since the last call (>= 1, <= MAXCATCH)
+wait_tick:
+.w: cli
+    mov ax, [ticks]
+    test ax, ax
+    jnz .g
+    sti
+    hlt                         ; sleep until the next interrupt
+    jmp .w
+.g: mov word [ticks], 0
+    sti
+    cmp ax, MAXCATCH
+    jbe .r
+    mov ax, MAXCATCH
+.r: ret
+
+
+; ============================================================
+;  SMOOTH MOTION: the game steps at 70 Hz; each frame is drawn
+;  part of the way between the last two steps, using the PIT
+;  phase, so motion is even whatever the frame rate is.
+; ============================================================
+; take_ticks  -> AX = steps to run now (0..MAXCATCH), [alpha] 0..256
+take_ticks:
+    push bx
+    push cx
+    push dx
+    cli
+    xor al, al                  ; latch counter 0
+    out 43h, al
+    in al, 40h
+    mov ah, al
+    in al, 40h
+    xchg al, ah
+    mov cx, [ticks]
+    mov word [ticks], 0
+    sti
+    mov bx, PIT_DIV             ; mode 2 counts PIT_DIV .. 1
+    sub bx, ax
+    jae .ok
+    xor bx, bx
+.ok:
+    mov ax, bx
+    mov dx, 256
+    mul dx
+    mov bx, PIT_DIV
+    div bx
+    cmp ax, 256
+    jbe .al
+    mov ax, 256
+.al:
+    mov [alpha], ax
+    mov ax, cx
+    cmp ax, MAXCATCH
+    jbe .r
+    mov ax, MAXCATCH            ; far behind: show the newest state
+    mov word [alpha], 256
+.r: pop dx
+    pop cx
+    pop bx
+    ret
+
+; interp_snap   SI -> 0-ended list of word variables: remember them
+interp_snap:
+    pusha
+    xor bx, bx
+.l: mov di, [si]
+    test di, di
+    jz .d
+    mov ax, [di]
+    mov [ip_prev+bx], ax
+    add si, 2
+    add bx, 2
+    jmp .l
+.d: popa
+    ret
+
+; interp_begin  SI -> list: save the real values, write blended ones
+interp_begin:
+    pusha
+    xor bx, bx
+.l: mov di, [si]
+    test di, di
+    jz .d
+    mov ax, [di]
+    mov [ip_cur+bx], ax
+    sub ax, [ip_prev+bx]
+    cmp di, wpos                ; the road position wraps round
+    jne .nw
+    cmp ax, WRAP/2
+    jle .w1
+    sub ax, WRAP
+.w1:
+    cmp ax, -(WRAP/2)
+    jge .nw
+    add ax, WRAP
+.nw:
+    cmp ax, 2000                ; a jump (respawn): don't blend
+    jg .sk
+    cmp ax, -2000
+    jl .sk
+    imul word [alpha]
+    shrd ax, dx, 8
+    add ax, [ip_prev+bx]
+    cmp di, wpos
+    jne .st
+    cmp ax, 0
+    jge .w2
+    add ax, WRAP
+.w2:
+    cmp ax, WRAP
+    jl .st
+    sub ax, WRAP
+.st:
+    mov [di], ax
+.sk:
+    add si, 2
+    add bx, 2
+    jmp .l
+.d: popa
+    ret
+
+; interp_end  SI -> list: put the real values back
+interp_end:
+    pusha
+    xor bx, bx
+.l: mov di, [si]
+    test di, di
+    jz .d
+    mov ax, [ip_cur+bx]
+    mov [di], ax
+    add si, 2
+    add bx, 2
+    jmp .l
+.d: popa
+    ret
+
+clear_edges:
+    push ax
+    push cx
+    push di
+    push es
+    push cs
+    pop es
+    mov di, keys_new
+    mov cx, 128
+    xor al, al
+    rep stosb
+    mov byte [any_key], 0
+    pop es
+    pop di
+    pop cx
+    pop ax
+    ret
+
+; ============================================================
+;  LOW LEVEL GRAPHICS
+;  The back buffer is 400 rows; row y lives at segment
+;  rowseg[y], offset rowoff[y]  (100 rows per 64K segment).
+; ============================================================
+
+; rect  AX=x BX=y CX=w DX=h SI=colour   clipped, keeps all registers
+rect:
+    pusha
+    push es
+    mov bp, si
+    cmp cx, 0
+    jle .out
+    cmp dx, 0
+    jle .out
+    add cx, ax
+    add dx, bx
+    cmp ax, 0
+    jge .a
+    xor ax, ax
+.a: cmp bx, 0
+    jge .b
+    xor bx, bx
+.b: cmp cx, 640
+    jle .c
+    mov cx, 640
+.c: cmp dx, [clip_y1]
+    jle .d
+    mov dx, [clip_y1]
+.d: sub cx, ax
+    jle .out
+    sub dx, bx
+    jle .out
+    mov [rc_x], ax
+    mov [rc_y], bx
+    mov [rc_n], dx
+    mov ax, bp                  ; colour -> all 4 bytes of EAX
+    movzx eax, al
+    imul eax, eax, 01010101h
+    mov bp, 640
+    sub bp, cx                  ; step to the next row
+    mov si, cx
+    shr si, 2                   ; dwords per row
+    and cx, 3
+    mov bx, cx                  ; bytes after the dwords
+.chunk:                         ; rows that share one 64K segment
+    mov di, [rc_y]
+    movzx dx, byte [segleft+di]
+    cmp dx, [rc_n]
+    jbe .k
+    mov dx, [rc_n]
+.k: sub [rc_n], dx
+    add [rc_y], dx
+    shl di, 1
+    mov es, [rowseg+di]
+    mov di, [rowoff+di]
+    add di, [rc_x]
+    test si, si
+    jz .thin
+.row:
+    mov cx, si
+    rep stosd                   ; 4 pixels per store
+    mov cx, bx
+    rep stosb
+    add di, bp
+    dec dx
+    jnz .row
+    jmp .nx
+.thin:                          ; 1..3 px wide (building strips)
+    mov cx, bx
+    rep stosb
+    add di, bp
+    dec dx
+    jnz .thin
+.nx:
+    cmp word [rc_n], 0
+    jne .chunk
+.out:
+    pop es
+    popa
+    ret
+
+; hspan  AX=x1 CX=x2 (inclusive) BX=y SI=colour
+hspan:
+    pusha
+    push es
+    cmp bx, 0
+    jl .o
+    cmp bx, [clip_y1]
+    jge .o
+    cmp ax, 0
+    jge .a
+    xor ax, ax
+.a: cmp cx, 639
+    jle .b
+    mov cx, 639
+.b: sub cx, ax
+    jl .o
+    inc cx                      ; width
+    shl bx, 1
+    mov es, [rowseg+bx]
+    mov di, [rowoff+bx]
+    add di, ax
+    mov ax, si
+    movzx eax, al
+    imul eax, eax, 01010101h
+    mov dx, cx
+    shr cx, 2
+    rep stosd
+    mov cx, dx
+    and cx, 3
+    rep stosb
+.o: pop es
+    popa
+    ret
+
+; isqrt  AX -> AX = floor(sqrt(AX))
+isqrt:
+    push bx
+    push cx
+    push dx
+    mov cx, ax                  ; n
+    xor bx, bx                  ; result
+    mov dx, 4000h               ; bit
+.s: cmp dx, cx
+    jbe .l
+    shr dx, 2
+    jmp .s
+.l: test dx, dx
+    jz .d
+    mov ax, bx
+    add ax, dx
+    cmp cx, ax
+    jb .n
+    sub cx, ax
+    shr bx, 1
+    add bx, dx
+    jmp .x
+.n: shr bx, 1
+.x: shr dx, 2
+    jmp .l
+.d: mov ax, bx
+    pop dx
+    pop cx
+    pop bx
+    ret
+
+; ellipse  AX=cx BX=cy CX=rx DX=ry (>=1) SI=colour
+ellipse:
+    pusha
+    mov [e_cx], ax
+    mov [e_cy], bx
+    mov [e_rx], cx
+    mov [e_ry], dx
+    mov [e_c], si
+    mov bp, dx
+    neg bp
+.l: mov bx, [e_cy]
+    add bx, bp                  ; row y
+    cmp bx, [clip_y1]
+    jge .d                      ; below the clip: nothing more to draw
+    cmp bx, 0
+    jl .nx
+    mov ax, bp                  ; half width = circ64[|dy|*64/ry] * rx / 64
+    test ax, ax
+    jns .p
+    neg ax
+.p: shl ax, 6
+    xor dx, dx
+    div word [e_ry]
+    mov si, ax
+    movzx ax, byte [circ64+si]
+    mul word [e_rx]
+    shr ax, 6
+    mov di, ax
+    mov ax, [e_cx]
+    sub ax, di
+    mov cx, ax
+    add cx, di
+    add cx, di
+    mov si, [e_c]
+    call hspan
+.nx:
+    inc bp
+    cmp bp, [e_ry]
+    jle .l
+.d: popa
+    ret
+
+; disc  AX=cx BX=cy CX=r SI=colour
+disc:
+    push dx
+    mov dx, cx
+    call ellipse
+    pop dx
+    ret
+
+; rrect  rounded rectangle  AX BX CX DX SI  DI=radius
+rrect:
+    pusha
+    mov [r_x], ax
+    mov [r_y], bx
+    mov [r_w], cx
+    mov [r_h], dx
+    mov [r_c], si
+    mov [r_r], di
+    mov bx, [r_y]
+    add bx, di
+    mov dx, [r_h]
+    sub dx, di
+    sub dx, di
+    mov ax, [r_x]
+    mov cx, [r_w]
+    mov si, [r_c]
+    call rect
+    xor bp, bp
+.k: cmp bp, [r_r]
+    jge .d
+    mov bx, [r_r]
+    sub bx, bp                  ; dy
+    mov ax, [r_r]
+    imul ax, ax
+    imul bx, bx
+    sub ax, bx
+    call isqrt
+    mov bx, [r_r]
+    sub bx, ax                  ; inset
+    mov ax, [r_x]
+    add ax, bx
+    mov cx, [r_w]
+    sub cx, bx
+    sub cx, bx
+    mov dx, 1
+    mov si, [r_c]
+    mov di, bx
+    mov bx, [r_y]
+    add bx, bp
+    call rect
+    mov bx, [r_y]
+    add bx, [r_h]
+    dec bx
+    sub bx, bp
+    call rect
+    inc bp
+    jmp .k
+.d: popa
+    ret
+
+; tri  AX=cx BX=top CX=height DX=max half width SI=colour
+tri:
+    pusha
+    mov [d_cx], ax
+    mov [d_cy], bx
+    mov [d_r], cx
+    mov [d_c], si
+    mov [d_w], dx
+    xor bp, bp
+.l: mov ax, bp
+    mul word [d_w]
+    mov cx, [d_r]
+    dec cx
+    xor dx, dx
+    div cx
+    mov di, ax
+    mov ax, [d_cx]
+    sub ax, di
+    mov cx, di
+    shl cx, 1
+    inc cx
+    mov bx, [d_cy]
+    add bx, bp
+    mov dx, 1
+    mov si, [d_c]
+    call rect
+    inc bp
+    cmp bp, [d_r]
+    jb .l
+    popa
+    ret
+
+; ray  AX=cx BX=cy SI=table entry CL=r1 CH=r2 DL=colour (1 px line)
+ray:
+    pusha
+    push es
+    mov [d_cx], ax
+    mov [d_cy], bx
+    mov [d_c], dl
+    movsx ax, byte [si]
+    mov [ry_x], ax
+    movsx ax, byte [si+1]
+    mov [ry_y], ax
+    movzx ax, ch
+    mov [ry_e], ax
+    movzx bp, cl
+.s: mov ax, [ry_x]
+    imul bp
+    sar ax, 6
+    add ax, [d_cx]
+    mov di, ax
+    mov ax, [ry_y]
+    imul bp
+    sar ax, 6
+    add ax, [d_cy]
+    cmp ax, 0
+    jl .n
+    cmp ax, [clip_y1]
+    jge .n
+    cmp di, 0
+    jl .n
+    cmp di, 640
+    jge .n
+    mov bx, ax
+    shl bx, 1
+    mov es, [rowseg+bx]
+    add di, [rowoff+bx]
+    mov al, [d_c]
+    mov [es:di], al
+.n: inc bp
+    cmp bp, [ry_e]
+    jle .s
+    pop es
+    popa
+    ret
+
+; thick  AX=cx BX=cy SI=table entry CL=r1 CH=r2 DL=colour : 7x7 blobs, step 3
+thick:
+    pusha
+    mov [d_cx], ax
+    mov [d_cy], bx
+    movzx di, dl
+    movsx ax, byte [si]
+    mov [ry_x], ax
+    movsx ax, byte [si+1]
+    mov [ry_y], ax
+    movzx ax, ch
+    mov [ry_e], ax
+    movzx bp, cl
+.s: mov ax, [ry_x]
+    imul bp
+    sar ax, 6
+    add ax, [d_cx]
+    sub ax, 3
+    push ax
+    mov ax, [ry_y]
+    imul bp
+    sar ax, 6
+    add ax, [d_cy]
+    sub ax, 3
+    mov bx, ax
+    pop ax
+    mov cx, 7
+    mov dx, 7
+    mov si, di
+    call rect
+    add bp, 3
+    cmp bp, [ry_e]
+    jle .s
+    popa
+    ret
+
+; flip  copy the back buffer to the screen (banked)
+flip:
+    pusha
+    push es
+    mov ax, [bufseg]
+    mov [f_seg], ax
+    xor bp, bp
+    mov cx, 4
+.g: push cx
+    mov dx, [flip_tab+bp]
+    call setbank
+    mov di, [flip_tab+bp+2]
+    mov cx, [flip_tab+bp+4]
+    shr cx, 2
+    mov ax, 0A000h
+    mov es, ax
+    xor si, si
+    mov ax, [f_seg]
+    push ds
+    mov ds, ax
+    rep movsd
+    pop ds
+    mov cx, [flip_tab+bp+6]
+    jcxz .nx
+    push si
+    mov dx, [flip_tab+bp]
+    inc dx
+    call setbank
+    pop si
+    xor di, di
+    shr cx, 2
+    mov ax, [f_seg]
+    push ds
+    mov ds, ax
+    rep movsd
+    pop ds
+.nx:
+    add word [f_seg], 1000h
+    add bp, 8
+    pop cx
+    dec cx
+    jnz .g
+    pop es
+    popa
+    ret
+
+; save_dash / restore_dash : back buffer rows DASH_Y..399 <-> cache
+; (those rows are all in the 4th buffer segment; the cache is a 5th)
+save_dash:
+    pusha
+    push ds
+    push es
+    mov ax, [bufseg]
+    mov bx, ax
+    add ax, 3000h
+    add bx, 4000h
+    mov es, bx
+    mov ds, ax
+    mov si, DASH_OFF
+    xor di, di
+    mov cx, DASH_LEN/4
+    rep movsd
+    pop es
+    pop ds
+    popa
+    ret
+
+restore_dash:
+    pusha
+    push ds
+    push es
+    mov ax, [bufseg]
+    mov bx, ax
+    add ax, 3000h
+    add bx, 4000h
+    mov es, ax
+    mov ds, bx
+    xor si, si
+    mov di, DASH_OFF
+    mov cx, DASH_LEN/4
+    rep movsd
+    pop es
+    pop ds
+    popa
+    ret
+
+; setbank  DX = 64K bank number
+setbank:
+    push ax
+    push bx
+    push dx
+    mov ax, dx
+    mul word [bank_unit]
+    mov dx, ax
+    mov ax, 4F05h
+    xor bx, bx
+    int 10h
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+wait_vsync:
+    push ax
+    push dx
+    mov dx, 3DAh
+.a: in al, dx
+    test al, 8
+    jnz .a
+.b: in al, dx
+    test al, 8
+    jz .b
+    pop dx
+    pop ax
+    ret
+
+; ============================================================
+;  TEXT  (BIOS 8x16 font, copied into fontbuf)
+; ============================================================
+; text  SI=string AX=x BX=y DL=colour DH=scale
+text:
+    pusha
+    mov [t_x], ax
+    mov [t_y], bx
+    mov [t_col], dl
+    movzx ax, dh
+    mov [t_sc], ax
+.n: lodsb
+    or al, al
+    jz .d
+    call draw_char
+    jmp .n
+.d: popa
+    ret
+
+draw_char:
+    pusha
+    push es
+    xor ah, ah
+    shl ax, 4
+    add ax, fontbuf
+    mov si, ax
+    mov bp, [t_y]
+    mov ch, 16
+.row:
+    lodsb
+    test al, al
+    jnz .ink
+    add bp, [t_sc]              ; empty font row
+    dec ch
+    jnz .row
+    jmp .end
+.ink:
+    mov [t_bits], al
+    mov al, byte [t_sc]
+    mov [t_rc], al
+.rep:
+    mov bx, bp
+    shl bx, 1
+    mov es, [rowseg+bx]
+    mov di, [rowoff+bx]
+    add di, [t_x]
+    mov al, [t_bits]
+    mov cl, 8
+    mov dl, [t_col]
+.bit:
+    shl al, 1
+    jnc .no
+    mov dh, byte [t_sc]
+.pw:
+    mov [es:di], dl
+    inc di
+    dec dh
+    jnz .pw
+    jmp .nx
+.no:
+    add di, [t_sc]
+.nx:
+    test al, al                 ; no more bits set in this row
+    jz .rd
+    dec cl
+    jnz .bit
+.rd:
+    inc bp
+    dec byte [t_rc]
+    jnz .rep
+    dec ch
+    jnz .row
+.end:
+    mov ax, [t_sc]
+    shl ax, 3
+    add [t_x], ax
+    pop es
+    popa
+    ret
+
+; text_center  SI=string AX=centre x BX=y DL=colour DH=scale
+text_center:
+    pusha
+    mov [tc_x], ax
+    mov di, si
+    xor cx, cx
+.l: cmp byte [di], 0
+    je .d
+    inc di
+    inc cx
+    jmp .l
+.d: shl cx, 3
+    push dx
+    movzx ax, dh
+    mul cx
+    pop dx
+    shr ax, 1
+    mov cx, [tc_x]
+    sub cx, ax
+    mov ax, cx
+    call text
+    popa
+    ret
+
+; tiny  SI=string AX=x BX=y DL=colour  (3x5 font drawn 2x2, 8 px advance)
+tiny:
+    pusha
+    mov [t_x], ax
+    mov [t_y], bx
+    mov [t_col], dl
+.n: lodsb
+    or al, al
+    jz .d
+    mov bx, tiny_map
+    xor cx, cx
+.f: cmp byte [bx], 0
+    je .skip
+    cmp [bx], al
+    je .g
+    inc bx
+    inc cx
+    jmp .f
+.g: mov ax, cx
+    imul ax, 5
+    add ax, tiny_font
+    mov [t_fp], ax
+    xor di, di                  ; row
+.r: mov bx, [t_fp]
+    mov al, [bx+di]
+    mov [t_bits], al
+    xor bp, bp                  ; col
+.c: mov al, [t_bits]
+    mov cx, 2
+    sub cx, bp
+    shr al, cl
+    test al, 1
+    jz .nb
+    mov ax, bp
+    shl ax, 1
+    add ax, [t_x]
+    mov bx, di
+    shl bx, 1
+    add bx, [t_y]
+    mov cx, 2
+    mov dx, 2
+    push si
+    movzx si, byte [t_col]
+    call rect
+    pop si
+.nb:
+    inc bp
+    cmp bp, 3
+    jb .c
+    inc di
+    cmp di, 5
+    jb .r
+.skip:
+    add word [t_x], 8
+    jmp .n
+.d: popa
+    ret
+
+; ---- string builder ----
+sb_reset:
+    mov word [bufptr], strbuf
+    mov byte [strbuf], 0
+    ret
+sb_char:
+    push bx
+    mov bx, [bufptr]
+    mov [bx], al
+    inc bx
+    mov byte [bx], 0
+    mov [bufptr], bx
+    pop bx
+    ret
+sb_str:
+    push ax
+    push si
+.l: lodsb
+    or al, al
+    jz .d
+    call sb_char
+    jmp .l
+.d: pop si
+    pop ax
+    ret
+sb_num:                         ; AX = value, CL = minimum digits
+    pusha
+    mov [tmp_min], cl
+    xor cx, cx
+    mov bx, 10
+.d: xor dx, dx
+    div bx
+    push dx
+    inc cx
+    test ax, ax
+    jnz .d
+    movzx ax, byte [tmp_min]
+    sub ax, cx
+    jle .e
+    mov si, ax
+.p: mov al, '0'
+    call sb_char
+    dec si
+    jnz .p
+.e: pop ax
+    add al, '0'
+    call sb_char
+    loop .e
+    popa
+    ret
+
+; ============================================================
+;  TABLES
+; ============================================================
+init_tables:
+    pusha
+    mov ax, [bufseg]            ; row -> segment / offset
+    mov bx, 0                   ; y*2
+    mov cx, 4
+.g: push cx
+    push ax
+    xor dx, dx                  ; offset
+    mov cx, 100
+.r: mov [rowseg+bx], ax
+    mov [rowoff+bx], dx
+    add bx, 2
+    add dx, 640
+    loop .r
+    pop ax
+    add ax, 1000h
+    pop cx
+    loop .g
+
+    xor di, di                  ; rows left in each row's 64K segment
+.sl:
+    mov ax, di
+    xor dx, dx
+    mov cx, 100
+    div cx
+    mov ax, 100
+    sub ax, dx
+    mov [segleft+di], al
+    inc di
+    cmp di, 400
+    jb .sl
+
+    xor si, si                  ; quarter circle, radius 64
+.ci:
+    mov ax, si
+    imul ax, ax
+    neg ax
+    add ax, 4096
+    call isqrt
+    mov [circ64+si], al
+    inc si
+    cmp si, 65
+    jb .ci
+
+    xor si, si                  ; bonnet half widths (parabola)
+.b: mov ax, si
+    imul ax, 533
+    call isqrt
+    shl ax, 1
+    mov bx, si
+    shl bx, 1
+    mov [bon_hw+bx], ax
+    inc si
+    cmp si, 48
+    jb .b
+
+    xor si, si                  ; steering wheel ring, rows WCY-WRO ..
+.w: mov ax, si
+    sub ax, WRO
+    imul ax, ax                 ; dy^2
+    mov cx, WRO*WRO
+    sub cx, ax
+    jl .no
+    mov bx, ax
+    mov ax, cx
+    call isqrt
+    mov [wh_o+si], al
+    mov cx, WRI*WRI
+    sub cx, bx
+    jl .noh
+    mov ax, cx
+    call isqrt
+    mov [wh_i+si], al
+    jmp .wn
+.noh:
+    mov byte [wh_i+si], 255
+    jmp .wn
+.no:
+    mov byte [wh_o+si], 0
+    mov byte [wh_i+si], 255
+.wn:
+    inc si
+    cmp si, 126
+    jb .w
+    popa
+    ret
+
+; ============================================================
+;  COCKPIT  (shared by both levels)
+; ============================================================
+; everything that never changes: drawn once at start-up, rows
+; DASH_Y..399 are then kept in the cache (save_dash)
+draw_cockpit_static:
+    pusha
+    mov word [clip_y1], 400
+    RECT 0, 334, 640, 66, P_DASH
+    RECT 0, 334, 640, 2, P_DASHTOP
+    call gear_box
+    call draw_dots
+    call speedo_face
+    call fuel_face
+    call wheel_ring
+    popa
+    ret
+
+; per frame: bonnet, the parts of the dials / wheel ring that stick
+; up above the dashboard, the cached dashboard, then moving parts
+draw_cockpit:
+    pusha
+    call draw_bonnet
+    mov word [clip_y1], DASH_Y
+    call speedo_face
+    call fuel_face
+    call wheel_ring
+    mov word [clip_y1], 400
+    call restore_dash
+    call gear_dyn
+    call speedo_dyn
+    call draw_indic
+    call fuel_dyn
+    call wheel_dyn
+    call draw_timebar
+    popa
+    ret
+
+draw_bonnet:
+    pusha
+    xor di, di
+.r: mov si, di
+    shl si, 1
+    mov bp, [bon_hw+si]
+    mov ax, di
+    xor dx, dx
+    mov cx, 12
+    div cx
+    add ax, P_OR1               ; four shades, light -> dark
+    mov si, ax
+    lea bx, [di+286]
+    mov ax, 320
+    sub ax, bp
+    mov cx, 320
+    add cx, bp
+    call hspan
+    inc di
+    cmp di, 48
+    jb .r
+    mov bx, 306                 ; reflection line
+    mov ax, 250
+    mov cx, 390
+    mov si, P_ORHI
+    call hspan
+    inc bx
+    mov ax, 200
+    mov cx, 249
+    call hspan
+    mov ax, 391
+    mov cx, 440
+    call hspan
+    popa
+    ret
+
+wheel_ring:
+    pusha
+    xor di, di
+.r: lea bx, [di+WCY-WRO]
+    movzx dx, byte [wh_o+di]
+    test dx, dx
+    jz .n
+    movzx ax, byte [wh_i+di]
+    cmp al, 255
+    je .full
+    mov bp, ax
+    mov cx, WCX
+    sub cx, ax
+    mov ax, WCX
+    sub ax, dx
+    mov si, P_WHEEL
+    call hspan
+    mov ax, WCX
+    add ax, bp
+    mov cx, WCX
+    add cx, dx
+    call hspan
+    jmp .n
+.full:
+    mov ax, WCX
+    sub ax, dx
+    mov cx, WCX
+    add cx, dx
+    mov si, P_WHEEL
+    call hspan
+.n: inc di
+    cmp di, 126
+    jb .r
+    ; rim highlight
+    mov ax, WCX-60
+    mov bx, WCY-WRO+4
+    mov cx, 120
+    mov dx, 2
+    mov si, P_WHEEL2
+    call rect
+    popa
+    ret
+
+; spokes, hub and rim marker; they turn smoothly with [steer]
+; (angles in 1/16 of a rot_tbl step, interpolated by rot_dir)
+wheel_dyn:
+    pusha
+    mov bp, [steer]
+    mov ax, bp
+    add ax, 48*16
+    call wheel_spoke
+    mov ax, bp
+    add ax, 16*16
+    call wheel_spoke
+    mov ax, bp
+    add ax, 32*16
+    call wheel_spoke
+    mov ax, WCX                 ; hub
+    mov bx, WCY
+    mov cx, 28
+    mov si, P_WHEEL2
+    call disc
+    mov cx, 24
+    mov si, P_HUB
+    call disc
+    mov si, s_s
+    mov ax, WCX-8
+    mov bx, WCY-16
+    mov dl, P_LGRAY
+    mov dh, 2
+    call text
+    mov ax, bp                  ; marker at 12 o'clock of the rim
+    call rot_dir
+    mov ax, WCX
+    mov bx, WCY
+    mov cx, 504Ch
+    mov dl, P_ORHI
+    call thick
+    popa
+    ret
+
+; rot_dir  AX = angle (1/16 rot_tbl steps, any sign)
+;          -> SI = rdir, a direction (x,y)*64 between two table entries
+rot_dir:
+    push ax
+    push bx
+    push cx
+    push dx
+    and ax, 1023
+    mov cx, ax
+    and cx, 15                  ; fraction
+    shr ax, 4                   ; entry i
+    mov bx, ax
+    inc bx
+    and bx, 63
+    shl bx, 1                   ; entry i+1
+    mov si, ax
+    shl si, 1
+    movsx ax, byte [rot_tbl+bx]
+    movsx dx, byte [rot_tbl+si]
+    sub ax, dx
+    imul ax, cx
+    sar ax, 4
+    add ax, dx
+    mov [rdir], al
+    movsx ax, byte [rot_tbl+bx+1]
+    movsx dx, byte [rot_tbl+si+1]
+    sub ax, dx
+    imul ax, cx
+    sar ax, 4
+    add ax, dx
+    mov [rdir+1], al
+    mov si, rdir
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; AX = angle (1/16 table steps)
+wheel_spoke:
+    pusha
+    call rot_dir
+    mov ax, WCX
+    mov bx, WCY
+    mov cx, 4620h
+    mov dl, P_WHEEL2
+    call thick
+    popa
+    ret
+
+speedo_face:
+    pusha
+    mov ax, 224
+    mov bx, 376
+    mov cx, 62
+    mov si, P_LGRAY
+    call disc
+    mov cx, 59
+    mov si, P_DIAL
+    call disc
+    mov cx, 57
+    mov si, P_TRACK
+    call disc
+    xor di, di                  ; ticks every 10 km/h
+.t: mov si, di
+    shl si, 1
+    add si, needle_tbl
+    mov dl, P_WHITE
+    cmp di, 128
+    jb .c
+    mov dl, P_RED
+.c: mov cx, 3834h
+    test di, 15
+    jnz .ry
+    mov cx, 3A30h
+.ry:
+    mov ax, 224
+    mov bx, 376
+    call ray
+    add di, 8
+    cmp di, 160
+    jbe .t
+    mov si, needle_tbl+64       ; 40 80 120 160
+    mov di, s_l40
+    mov cx, 8
+    call speedo_lbl
+    mov si, needle_tbl+128
+    mov di, s_l80
+    call speedo_lbl
+    mov si, needle_tbl+192
+    mov di, s_l120
+    mov cx, 12
+    call speedo_lbl
+    mov si, needle_tbl+256
+    mov di, s_l160
+    call speedo_lbl
+    mov si, s_kmh
+    mov ax, 208
+    mov bx, 350
+    mov dl, P_LGRAY
+    call tiny
+    popa
+    ret
+
+speedo_dyn:
+    pusha
+    mov ax, [speed]             ; needle, interpolated: no 1.25 km/h steps
+    xor dx, dx
+    mov cx, 20
+    div cx                      ; AX entry, DX = fraction / 20
+    cmp ax, 160
+    jb .ok
+    mov ax, 159
+    mov dx, 20
+.ok:
+    mov bx, ax
+    shl bx, 1
+    movsx ax, byte [needle_tbl+bx+2]
+    movsx cx, byte [needle_tbl+bx]
+    sub ax, cx
+    imul ax, dx
+    push dx
+    cwd
+    push bx
+    mov bx, 20
+    idiv bx
+    pop bx
+    pop dx
+    add ax, cx
+    mov [ndir], al
+    movsx ax, byte [needle_tbl+bx+3]
+    movsx cx, byte [needle_tbl+bx+1]
+    sub ax, cx
+    imul ax, dx
+    cwd
+    mov bx, 20
+    idiv bx
+    add ax, cx
+    mov [ndir+1], al
+    mov si, ndir
+    mov ax, 224
+    mov bx, 376
+    mov cx, 3000h
+    mov dl, P_NEEDLE
+    call ray
+    inc ax
+    call ray
+    dec ax
+    inc bx
+    call ray
+    mov ax, 224
+    mov bx, 376
+    mov cx, 6
+    mov si, P_HUB
+    call disc
+    call sb_reset
+    mov ax, [speed]
+    shr ax, 4
+    mov cl, 3
+    call sb_num
+    mov si, strbuf
+    mov ax, 224
+    mov bx, 384
+    mov dl, P_YELLOW
+    mov dh, 1
+    call text_center
+    mov ax, 225                 ; bold
+    call text_center
+    popa
+    ret
+
+; speedo_lbl  SI=table entry  DI=string  CX=half width
+speedo_lbl:
+    pusha
+    mov bp, cx
+    mov bx, 38
+    movsx ax, byte [si]
+    imul bx
+    sar ax, 6
+    add ax, 224
+    sub ax, bp
+    push ax
+    movsx ax, byte [si+1]
+    imul bx
+    sar ax, 6
+    add ax, 376
+    sub ax, 5
+    mov bx, ax
+    pop ax
+    mov si, di
+    mov dl, P_WHITE
+    call tiny
+    popa
+    ret
+
+fuel_face:
+    pusha
+    mov ax, 444
+    mov bx, 374
+    mov cx, 44
+    mov si, P_LGRAY
+    call disc
+    mov cx, 42
+    mov si, P_DIAL
+    call disc
+    mov cx, 40
+    mov si, P_TRACK
+    call disc
+    mov di, 24                  ; ticks at E, 1/4, 1/2, 3/4, F
+.t: mov si, di
+    shl si, 1
+    add si, needle_tbl
+    mov ax, 444
+    mov bx, 374
+    mov cx, 2820h
+    mov dl, P_WHITE
+    call ray
+    add di, 28
+    cmp di, 140
+    jb .t
+    mov si, s_e
+    mov ax, 416
+    mov bx, 380
+    mov dl, P_LGRAY
+    call tiny
+    mov si, s_f
+    mov ax, 462
+    mov bx, 376
+    call tiny
+    RECT 438, 356, 8, 12, P_LGRAY       ; pump icon
+    RECT 446, 358, 2, 8, P_LGRAY
+    RECT 440, 358, 4, 4, P_TRACK
+    popa
+    ret
+
+fuel_dyn:
+    pusha
+    mov ax, [fuel]              ; needle
+    mov dx, 112
+    mul dx
+    mov cx, 100
+    xor dx, dx
+    div cx
+    add ax, 24
+    shl ax, 1
+    add ax, needle_tbl
+    mov si, ax
+    mov ax, 444
+    mov bx, 374
+    mov cx, 2400h
+    mov dl, P_NEEDLE
+    call ray
+    inc ax
+    call ray
+    dec ax
+    inc bx
+    call ray
+    mov ax, 444
+    mov bx, 374
+    mov cx, 4
+    mov si, P_HUB
+    call disc
+    popa
+    ret
+
+gear_box:
+    pusha
+    mov ax, 14
+    mov bx, 350
+    mov cx, 46
+    mov dx, 34
+    mov si, P_BOX
+    mov di, 6
+    call rrect
+    mov ax, 16
+    mov bx, 352
+    mov cx, 42
+    mov dx, 30
+    mov si, P_BOXF
+    mov di, 5
+    call rrect
+    popa
+    ret
+
+gear_dyn:
+    pusha
+    mov byte [gear_c], P_GREEN
+    mov di, s_d
+    cmp byte [keys+50h], 0
+    je .a
+    mov byte [gear_c], P_OR2
+    mov di, s_r
+.a: mov ax, 37
+    mov bx, 367
+    mov cx, 12
+    movzx si, byte [gear_c]
+    call disc
+    mov cx, 10
+    mov si, P_BOXF
+    call disc
+    mov si, di
+    mov ax, 33
+    mov bx, 359
+    mov dl, [gear_c]
+    mov dh, 1
+    call text
+    popa
+    ret
+
+draw_dots:
+    pusha
+    mov ax, 70
+    mov bx, 346
+    mov cx, 56
+    mov dx, 50
+    mov si, P_BOX
+    mov di, 6
+    call rrect
+    mov ax, 72
+    mov bx, 348
+    mov cx, 52
+    mov dx, 46
+    mov si, P_BOXF
+    mov di, 5
+    call rrect
+    mov cx, 4
+    mov si, P_DOT1
+    mov ax, 83
+    mov bx, 359
+    call disc
+    mov si, P_DOT2
+    mov ax, 99
+    call disc
+    mov si, P_DOT3
+    mov ax, 115
+    call disc
+    mov bx, 373
+    mov si, P_DOT2
+    mov ax, 83
+    call disc
+    mov si, P_DOT4
+    mov ax, 99
+    call disc
+    mov si, P_DOT3
+    mov ax, 115
+    call disc
+    mov bx, 387
+    mov si, P_DOT4
+    mov ax, 83
+    call disc
+    mov si, P_DOT3
+    mov ax, 99
+    call disc
+    mov si, P_DOT1
+    mov ax, 115
+    call disc
+    popa
+    ret
+
+draw_indic:
+    pusha
+    mov si, P_GREEND
+    cmp byte [steer_dir], 1
+    jne .r
+    mov si, P_GREEN
+.r: call arrow_r
+    mov si, P_GREEND
+    cmp byte [steer_dir], 0FFh
+    jne .l
+    mov si, P_GREEN
+.l: call arrow_l
+    mov si, P_HAZD
+    cmp byte [crash_cnt], 0
+    je .h
+    mov si, P_RED
+.h: mov ax, 326
+    mov bx, 348
+    mov cx, 22
+    mov dx, 12
+    call tri
+    mov ax, 326
+    mov bx, 356
+    mov cx, 12
+    mov dx, 6
+    mov si, P_DASH
+    call tri
+    popa
+    ret
+
+arrow_r:
+    pusha
+    mov ax, 272
+    mov bx, 354
+    mov cx, 16
+    mov dx, 8
+    call rect
+    xor di, di
+.k: mov ax, 288
+    add ax, di
+    mov dx, 10
+    sub dx, di
+    mov bx, 358
+    sub bx, dx
+    shl dx, 1
+    inc dx
+    mov cx, 1
+    call rect
+    inc di
+    cmp di, 11
+    jb .k
+    popa
+    ret
+
+arrow_l:
+    pusha
+    mov ax, 366
+    mov bx, 354
+    mov cx, 16
+    mov dx, 8
+    call rect
+    xor di, di
+.k: mov ax, 366
+    sub ax, di
+    mov dx, 10
+    sub dx, di
+    mov bx, 358
+    sub bx, dx
+    shl dx, 1
+    inc dx
+    mov cx, 1
+    call rect
+    inc di
+    cmp di, 11
+    jb .k
+    popa
+    ret
+
+draw_timebar:
+    pusha
+    mov si, s_time
+    mov ax, 9
+    mov bx, 22
+    mov dl, P_WHITE
+    mov dh, 1
+    call text
+    mov ax, 18
+    mov bx, 44
+    mov cx, 12
+    mov dx, 236
+    mov si, P_BARBG
+    mov di, 6
+    call rrect
+    mov ax, [time_left]
+    mov dx, 236
+    mul dx
+    mov cx, 100
+    xor dx, dx
+    div cx
+    cmp ax, 12
+    jb .o
+    mov dx, ax                  ; filled height
+    mov bx, 280
+    sub bx, ax
+    mov ax, 18
+    mov cx, 12
+    mov si, P_RED
+    mov di, 6
+    call rrect
+.o: popa
+    ret
+
+; chase view HUD (bottom left): speed, gear, fuel, plus the time bar
+draw_hud_chase:
+    pusha
+    call draw_timebar
+    mov ax, 14
+    mov bx, 322
+    mov cx, 172
+    mov dx, 68
+    mov si, P_BOX
+    mov di, 8
+    call rrect
+    mov ax, 16
+    mov bx, 324
+    mov cx, 168
+    mov dx, 64
+    mov si, P_BOXF
+    mov di, 7
+    call rrect
+    call sb_reset               ; speed
+    mov ax, [speed]
+    shr ax, 4
+    mov cl, 3
+    call sb_num
+    mov si, strbuf
+    mov ax, 26
+    mov bx, 328
+    mov dl, P_YELLOW
+    mov dh, 2
+    call text
+    mov si, s_kmh
+    mov ax, 80
+    mov bx, 348
+    mov dl, P_LGRAY
+    call tiny
+    mov si, s_d                 ; gear
+    mov dl, P_GREEN
+    cmp byte [keys+50h], 0
+    je .g
+    mov si, s_r
+    mov dl, P_OR2
+.g: mov ax, 148
+    mov bx, 328
+    mov dh, 2
+    call text
+    mov si, s_e                 ; fuel bar
+    mov ax, 24
+    mov bx, 368
+    mov dl, P_LGRAY
+    call tiny
+    mov si, s_f
+    mov ax, 168
+    call tiny
+    RECT 36, 368, 124, 10, P_BARBG
+    mov ax, [fuel]
+    mov dx, 120
+    mul dx
+    mov cx, 100
+    div cx
+    mov cx, ax
+    mov si, P_GREEN
+    cmp word [fuel], 20
+    jae .fc
+    mov si, P_RED
+.fc:
+    mov ax, 38
+    mov bx, 370
+    mov dx, 6
+    call rect
+    popa
+    ret
+
+; lane guide panel (top right)   AL = lane 0..2
+draw_lanepanel:
+    pusha
+    mov [lane_t], al
+    mov ax, 410
+    mov bx, 4
+    mov cx, 54
+    mov dx, 52
+    mov si, P_OR3
+    mov di, 9
+    call rrect
+    mov ax, 412
+    mov bx, 6
+    mov cx, 50
+    mov dx, 48
+    mov si, P_PANEL
+    mov di, 8
+    call rrect
+    xor bp, bp
+.l: mov ax, bp
+    shl ax, 4
+    add ax, 414
+    movzx dx, byte [lane_t]
+    cmp dx, bp
+    jne .dim
+    mov bx, 8
+    mov cx, 16
+    mov dx, 44
+    mov si, P_LANEHI
+    mov di, 5
+    call rrect
+    mov si, P_ARRLIT
+    jmp .ar
+.dim:
+    mov si, P_ARRDIM
+.ar:
+    add ax, 8
+    mov bx, 14
+    call uparrow
+    inc bp
+    cmp bp, 3
+    jb .l
+    popa
+    ret
+
+; uparrow  AX=centre x BX=top SI=colour
+uparrow:
+    pusha
+    mov bp, si
+    mov [d_cx], ax
+    mov [d_cy], bx
+    xor di, di
+.h: mov ax, [d_cx]
+    sub ax, di
+    mov cx, di
+    shl cx, 1
+    inc cx
+    mov bx, [d_cy]
+    add bx, di
+    mov dx, 1
+    mov si, bp
+    call rect
+    inc di
+    cmp di, 8
+    jb .h
+    mov ax, [d_cx]
+    sub ax, 3
+    mov bx, [d_cy]
+    add bx, 8
+    mov cx, 6
+    mov dx, 24
+    mov si, bp
+    call rect
+    popa
+    ret
+
+; steering: target in AX (1/16 table steps) -> eased value in [steer]
+steer_ease:
+    push ax
+    push bx
+    push cx
+    mov bx, [steer]
+    sub ax, bx
+    mov cx, ax
+    sar ax, 2
+    jnz .s
+    mov ax, cx
+    test ax, ax
+    jz .s
+    jg .p
+    mov ax, -1
+    jmp .s
+.p: mov ax, 1
+.s: add [steer], ax
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; ============================================================
+;  HIGHWAY  -  world drawing
+; ============================================================
+; geom4  BX = r4 (row in half rows)  ->  t_hw, t_lw, t_cx
+geom4:
+    push ax
+    push dx
+    mov ax, bx
+    mov dx, 25
+    mul dx
+    shr ax, 5
+    add ax, 24
+    mov [t_hw], ax
+    mov dx, 43
+    mul dx
+    shr ax, 6
+    mov [t_lw], ax
+    mov ax, [camx]              ; camera in 1/16 units (1024 per lane)
+    sub ax, 1024
+    imul word [t_lw]            ; DX:AX
+    shrd ax, dx, 10
+    neg ax
+    add ax, 320
+    mov [t_cx], ax
+    pop dx
+    pop ax
+    ret
+
+draw_world_hw:
+    pusha
+    call draw_sky
+    call far_city
+    mov word [row_r], 1
+.row:
+    mov bx, [row_r]
+    shl bx, 1
+    call geom4
+    mov ax, ZK4
+    mov dx, 1                   ; z8 = 76800 / r4
+    mov cx, [row_r]
+    shl cx, 1
+    div cx
+    add ax, [wpos]
+    shr ax, 3                   ; world units
+    xor dx, dx
+    mov cx, 48
+    div cx
+    mov di, dx                  ; world position mod 48
+    mov si, P_SIDEA
+    cmp dx, 24
+    jb .g
+    mov si, P_SIDEB
+.g: mov bx, [row_r]             ; kerb / pavement left and right only
+    add bx, H0                  ; (no full-width overdraw)
+    xor ax, ax
+    mov cx, [t_cx]
+    sub cx, [t_hw]
+    dec cx
+    call hspan
+    mov ax, [t_cx]
+    add ax, [t_hw]
+    inc ax
+    mov cx, 639
+    call hspan
+    mov si, P_ASPH1             ; asphalt, darker far away
+    cmp word [row_r], 40
+    jb .as
+    mov si, P_ASPH2
+    cmp word [row_r], 100
+    jb .as
+    mov si, P_ASPH3
+.as:
+    mov ax, [t_cx]
+    sub ax, [t_hw]
+    mov cx, [t_cx]
+    add cx, [t_hw]
+    call hspan
+    mov ax, [row_r]             ; edge lines
+    xor dx, dx
+    mov cx, 24
+    div cx
+    add ax, 2
+    mov [t_ew], ax
+    mov ax, [t_cx]
+    sub ax, [t_hw]
+    mov cx, ax
+    add cx, [t_ew]
+    dec cx
+    mov si, P_WHITE
+    call hspan
+    mov cx, [t_cx]
+    add cx, [t_hw]
+    mov ax, cx
+    sub ax, [t_ew]
+    inc ax
+    call hspan
+    mov ax, di                  ; lane dashes
+    cmp ax, 24
+    jb .d1
+    sub ax, 24
+.d1:
+    cmp ax, 12
+    jae .nd
+    mov ax, [row_r]
+    shr ax, 5
+    add ax, 2
+    mov [t_dw], ax
+    mov ax, [t_hw]
+    xor dx, dx
+    mov cx, 3
+    div cx
+    mov [t_off], ax
+    mov ax, [t_cx]
+    sub ax, [t_off]
+    mov cx, ax
+    add cx, [t_dw]
+    dec cx
+    call hspan
+    mov ax, [t_cx]
+    add ax, [t_off]
+    mov cx, ax
+    add cx, [t_dw]
+    dec cx
+    call hspan
+.nd:
+    inc word [row_r]
+    mov ax, [rowmax]
+    cmp [row_r], ax
+    jbe .row
+    call draw_walls_hw
+    call draw_cars_hw
+    popa
+    ret
+
+
+; ============================================================
+;  SKY: gradient, sun, drifting clouds, far hills and skyline
+; ============================================================
+draw_sky:
+    pusha
+    xor di, di                  ; 8 bands of 22 rows
+.sk:
+    mov ax, di
+    imul ax, 22
+    mov bx, ax
+    xor ax, ax
+    mov cx, 640
+    mov dx, 22
+    lea si, [di+P_SKY0]
+    cmp di, 7
+    jne .sr
+    mov dx, 24
+.sr:
+    call rect
+    inc di
+    cmp di, 8
+    jb .sk
+    mov di, 1                   ; dither each band edge (no hard steps)
+.dt:
+    mov bx, di
+    imul bx, 22
+    lea si, [di+P_SKY0]
+    xor ax, ax
+    mov cx, 639
+    sub bx, 5
+    call hspan
+    add bx, 2
+    call hspan
+    add bx, 2
+    call hspan
+    dec si
+    add bx, 2
+    call hspan
+    add bx, 2
+    call hspan
+    inc di
+    cmp di, 8
+    jb .dt
+    mov ax, 520                 ; sun with a soft glow
+    mov bx, 58
+    mov cx, 34
+    mov si, P_SUNG
+    call disc
+    mov cx, 22
+    mov si, P_SUN
+    call disc
+    call draw_clouds
+    popa
+    ret
+
+; clouds drift to the right; bigger (nearer) clouds drift faster
+draw_clouds:
+    pusha
+    mov bp, cloud_tab
+.c: cmp word [bp], -1
+    je .d
+    mov ax, [cloud_t]
+    mul word [bp+4]
+    shrd ax, dx, 4              ; (time * size) / 16 px
+    add ax, [bp]
+    and ax, 1023
+    sub ax, 192
+    mov [cl_x], ax
+    mov ax, [bp+2]
+    mov [cl_y], ax
+    mov ax, [bp+4]
+    shl ax, 2
+    mov [cl_u], ax              ; size unit in pixels
+    mov si, puff_tab
+.p: cmp byte [si], 80h
+    je .np
+    movsx ax, byte [si]
+    imul ax, [cl_u]
+    sar ax, 2
+    add ax, [cl_x]
+    mov [cl_px], ax
+    movsx ax, byte [si+1]
+    imul ax, [cl_u]
+    sar ax, 2
+    add ax, [cl_y]
+    mov [cl_py], ax
+    movzx cx, byte [si+2]
+    imul cx, [cl_u]
+    shr cx, 2
+    inc cx
+    movzx dx, byte [si+3]
+    imul dx, [cl_u]
+    shr dx, 2
+    inc dx
+    push si
+    movzx si, byte [si+4]
+    mov ax, [cl_px]
+    mov bx, [cl_py]
+    call ellipse
+    pop si
+    add si, 5
+    jmp .p
+.np:
+    add bp, 6
+    jmp .c
+.d: popa
+    ret
+
+far_hills:
+    pusha
+    mov ax, 110
+    mov bx, 174
+    mov cx, 240
+    mov dx, 36
+    mov si, P_HILL2
+    call ellipse
+    mov ax, 540
+    mov cx, 260
+    mov dx, 30
+    mov si, P_HILL
+    call ellipse
+    mov ax, 330
+    mov cx, 150
+    mov dx, 18
+    mov si, P_HILL
+    call ellipse
+    popa
+    ret
+
+; far_city  hills plus the hazy skyline seen down the road
+far_city:
+    call far_hills
+    push si
+    mov si, hw_city
+    call towers
+    pop si
+    ret
+
+; towers  SI -> list of x, width, height, colour (words), -1 ends
+towers:
+    pusha
+.t: cmp word [si], -1
+    je .d
+    mov ax, [si]
+    mov cx, [si+2]
+    mov dx, [si+4]
+    mov bx, H0
+    sub bx, dx
+    push si
+    mov si, [si+6]
+    call rect
+    pop si
+    add si, 8
+    jmp .t
+.d: popa
+    ret
+
+; ---------- city walls on both sides of the road ----------
+wall_x:                         ; t_hw, t_cx -> w_cl, w_cr
+    push ax
+    push bx
+    push dx
+    mov ax, [t_hw]
+    mov dx, ax
+    shl dx, 1
+    add ax, dx
+    mov dx, [t_cx]
+    mov bx, dx
+    sub dx, ax
+    add bx, ax
+    mov [w_cl], dx
+    mov [w_cr], bx
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+draw_walls_hw:
+    pusha
+    xor bx, bx
+    call geom4
+    call wall_x
+    mov ax, [w_cl]
+    mov [w_pl], ax
+    mov ax, [w_cr]
+    mov [w_pr], ax
+    mov word [row_r4], 2
+.r: mov bx, [row_r4]
+    call geom4
+    call wall_x
+    mov ax, ZK4
+    mov dx, 1
+    div word [row_r4]
+    add ax, [wpos]
+    mov [w_p], ax
+    mov ax, [w_cl]              ; left strip
+    mov [w_x], ax
+    mov cx, [w_pl]
+    sub cx, ax
+    mov [w_w], cx
+    mov word [w_side], 0
+    call wall_strip
+    add word [w_p], 3584        ; right side is staggered by 448 units
+    mov ax, [w_pr]
+    mov [w_x], ax
+    mov cx, [w_cr]
+    sub cx, ax
+    mov [w_w], cx
+    mov word [w_side], 1
+    call wall_strip
+    mov ax, [w_cl]
+    mov [w_pl], ax
+    mov ax, [w_cr]
+    mov [w_pr], ax
+    cmp word [w_cl], 0
+    jg .n
+    cmp word [w_cr], 640
+    jl .n
+    jmp .d
+.n: mov ax, [row_r4]            ; step 1..4 half rows: strips stay
+    mov cx, 1                   ; 2..9 px wide instead of 2 px
+    cmp ax, 40
+    jb .st
+    inc cx
+    cmp ax, 80
+    jb .st
+    inc cx
+    cmp ax, 160
+    jb .st
+    inc cx
+.st:
+    add [row_r4], cx
+    mov ax, [rowmax]
+    shl ax, 1
+    add ax, 80
+    cmp [row_r4], ax
+    jbe .r
+.d: popa
+    ret
+
+; wall_strip  w_x, w_w, w_p (depth, 1/8 units), row_r4 (base), w_side
+wall_strip:
+    pusha
+    cmp word [w_w], 0
+    jle .out
+    mov ax, [w_p]               ; which building (8 kinds, 1024 deep)
+    shr ax, 10
+    and ax, 7
+    mov [w_b], ax
+    shl ax, 3
+    add ax, bld_tab
+    mov [w_t], ax
+    mov si, ax
+    movzx ax, byte [si]         ; facade: lit (left) / shaded (right)
+    cmp word [w_side], 0
+    je .fc
+    movzx ax, byte [si+1]
+.fc:
+    mov [w_col], ax
+    movzx ax, byte [si+7]
+    mul word [row_r4]
+    shr ax, 1
+    mov [w_hb], ax              ; building height in pixels
+    mov ax, [row_r4]
+    imul ax, 5
+    shr ax, 3
+    inc ax
+    mov [w_bb], ax              ; shop floor height
+    mov ax, [row_r4]
+    shr ax, 1
+    add ax, H0
+    mov [w_yb], ax
+    inc ax
+    sub ax, [w_hb]
+    mov [w_yt], ax              ; roof y
+    mov ax, [row_r4]
+    shr ax, 5
+    inc ax
+    mov [w_ph], ax              ; parapet height
+    mov ax, [w_p]               ; column inside this building
+    shr ax, 3
+    and ax, 127
+    mov [w_cc], ax
+    cmp ax, 4
+    jae .body
+    mov ax, [w_x]               ; narrow gap between two buildings
+    mov bx, [w_yt]
+    mov cx, [w_w]
+    mov dx, [w_hb]
+    mov si, P_WSEAM
+    call rect
+    jmp .out
+.body:
+    test byte [w_b], 1          ; rooftop unit on odd buildings
+    jz .nbox
+    cmp word [w_cc], 40
+    jb .nbox
+    cmp word [w_cc], 76
+    jae .nbox
+    mov dx, [row_r4]
+    shr dx, 2
+    inc dx
+    mov bx, [w_yt]
+    sub bx, dx
+    mov ax, [w_x]
+    mov cx, [w_w]
+    mov si, P_RTOP
+    call rect
+    mov dx, 1
+    mov si, P_CAP
+    call rect
+.nbox:
+    mov ax, [w_x]               ; facade
+    mov bx, [w_yt]
+    mov cx, [w_w]
+    mov dx, [w_hb]
+    sub dx, [w_bb]
+    mov si, [w_col]
+    call rect
+    mov dx, [w_ph]              ; parapet and the shadow under it
+    mov si, P_WROOF
+    call rect
+    add bx, dx
+    mov dx, [row_r4]
+    shr dx, 6
+    inc dx
+    mov si, P_CAP
+    call rect
+    mov bx, [w_yb]              ; shop floor: striped awning ...
+    inc bx
+    sub bx, [w_bb]
+    mov dx, [w_bb]
+    shr dx, 2
+    inc dx
+    mov di, dx
+    mov si, [w_t]
+    movzx si, byte [si+6]
+    test word [w_p], 32
+    jz .aw
+    mov si, P_WHITE
+.aw:
+    call rect
+    add bx, di                  ; ... and the shop window under it
+    mov dx, [w_bb]
+    sub dx, di
+    mov si, [w_col]             ; pillars
+    mov ax, [w_cc]
+    and ax, 15
+    cmp ax, 3
+    jb .sw
+    mov si, P_SHOP
+    test byte [w_b], 2
+    jz .sw
+    mov si, P_SHOPL
+.sw:
+    mov ax, [w_x]
+    call rect
+    ; ---- windows, three styles ----
+    mov ax, [row_r4]            ; floor pitch
+    imul ax, 5
+    shr ax, 2
+    add ax, 2
+    mov [w_fp], ax
+    mov si, [w_t]
+    movzx ax, byte [si+5]
+    mov [w_sty], ax
+    mov cx, [w_cc]
+    cmp ax, 1
+    je .s1
+    ja .s2
+    and cx, 31                  ; 0: punched windows in a grid
+    cmp cx, 6
+    jb .out
+    cmp cx, 26
+    jae .out
+    mov ax, [row_r4]
+    imul ax, 3
+    shr ax, 2
+    add ax, 2
+    jmp .wf
+.s1:
+    cmp cx, 6                   ; 1: continuous glass bands
+    jb .out
+    cmp cx, 122
+    jae .out
+    mov ax, [w_fp]
+    mov dx, ax
+    shr dx, 2
+    sub ax, dx
+    jmp .wf
+.s2:
+    and cx, 15                  ; 2: tall narrow windows
+    cmp cx, 4
+    jb .out
+    cmp cx, 12
+    jae .out
+    mov ax, [w_fp]
+    xor dx, dx
+    mov cx, 5
+    div cx
+    mov dx, [w_fp]
+    sub dx, ax
+    mov ax, dx
+.wf:
+    mov [w_wh], ax
+    mov ax, [row_r4]            ; lowest window above the awning
+    shr ax, 2
+    add ax, 2
+    add ax, [w_bb]
+    mov bx, [w_yb]
+    inc bx
+    sub bx, ax
+    sub bx, [w_wh]
+    mov ax, [w_wh]              ; highest allowed window top
+    shr ax, 1
+    add ax, [w_yt]
+    add ax, [w_ph]
+    add ax, [w_ph]
+    mov [w_lim], ax
+    xor di, di
+.f: cmp bx, [w_lim]
+    jl .out
+    mov ax, bx                  ; rest of the floors are above the screen
+    add ax, [w_wh]
+    js .out
+    mov si, [w_t]
+    movzx ax, byte [si+4]
+    mov [w_rf], ax              ; reflection colour
+    movzx ax, byte [si+2]
+    cmp word [w_sty], 1
+    je .wc
+    mov dx, [w_b]               ; some windows have the lights on
+    add dx, di
+    add dx, [w_side]
+    test dx, 3
+    jnz .wc
+    movzx ax, byte [si+3]
+    mov word [w_rf], 0
+.wc:
+    mov si, ax
+    mov ax, [w_x]
+    mov cx, [w_w]
+    mov dx, [w_wh]
+    call rect
+    cmp word [w_rf], 0
+    je .nr
+    cmp dx, 6
+    jb .nr
+    imul dx, 2
+    push ax
+    mov ax, dx
+    xor dx, dx
+    mov si, 5
+    div si
+    mov dx, ax
+    pop ax
+    mov si, [w_rf]
+    call rect
+.nr:
+    sub bx, [w_fp]
+    inc di
+    jmp .f
+.out:
+    popa
+    ret
+
+draw_cars_hw:
+    pusha
+    mov byte [p_drawn], 0
+    mov byte [f_drawn], 0
+    mov bx, cars
+    mov cx, NCARS
+.c: mov byte [bx+4], 0
+    add bx, CARSZ
+    loop .c
+.pick:
+    xor di, di
+    mov word [bestz], ZGONE8
+    mov bx, cars
+    mov cx, NCARS
+.f: cmp byte [bx+4], 0
+    jne .nx
+    mov ax, [bx+2]
+    cmp ax, [bestz]
+    jle .nx
+    mov [bestz], ax
+    mov di, bx
+.nx:
+    add bx, CARSZ
+    loop .f
+    test di, di
+    jz .done
+    mov ax, [bestz]             ; can / our car if farther than this car
+    call draw_pending
+    mov byte [di+4], 1
+    mov bx, di
+    call draw_one_car
+    jmp .pick
+.done:
+    mov ax, -32768
+    call draw_pending
+    popa
+    ret
+
+; draw_pending  AX = depth: draws the can and our car if they are
+; farther than AX and not drawn yet, the farther one first
+draw_pending:
+    push bx
+    mov bx, [fz]
+    cmp bx, PZ8
+    jl .pf
+    cmp bx, ax
+    jle .a1
+    call hw_fuelcan
+.a1:
+    cmp ax, PZ8
+    jge .r
+    call hw_player
+    jmp .r
+.pf:
+    cmp ax, PZ8
+    jge .b1
+    call hw_player
+.b1:
+    cmp bx, ax
+    jle .r
+    call hw_fuelcan
+.r: pop bx
+    ret
+
+hw_fuelcan:
+    cmp byte [f_drawn], 0
+    jne .r
+    pusha
+    mov byte [f_drawn], 1
+    mov ax, ZK4
+    mov dx, 1
+    mov cx, [fz]
+    div cx                      ; r4
+    cmp ax, 2
+    jb .o
+    mov dx, [rowmax]
+    shl dx, 1
+    cmp ax, dx
+    ja .o
+    mov [t_r], ax
+    mov bx, ax
+    call geom4
+    movzx ax, byte [flane]
+    dec ax
+    imul word [t_lw]
+    add ax, [t_cx]
+    mov cx, [t_lw]
+    imul cx, 7
+    shr cx, 4                   ; 7/16 of a lane wide
+    mov bx, [t_r]
+    shr bx, 1
+    add bx, H0
+    call draw_fuelcan
+.o: popa
+.r: ret
+
+; draw_fuelcan  AX=centre x BX=bottom y CX=width : red jerry can
+draw_fuelcan:
+    pusha
+    mov [fc_x], ax
+    mov [fc_y], bx
+    mov [fc_w], cx
+    mov dx, cx
+    shr dx, 2
+    add dx, cx
+    inc dx
+    mov [fc_h], dx              ; height = 5/4 width
+    cmp cx, 6
+    jae .big
+    shr cx, 1                   ; far away: a red dot
+    sub ax, cx
+    shl cx, 1
+    inc cx
+    sub bx, dx
+    inc bx
+    mov si, P_RED
+    call rect
+    jmp .o
+.big:
+    mov cx, [fc_w]              ; shadow
+    imul cx, 3
+    shr cx, 2
+    mov dx, [fc_w]
+    shr dx, 3
+    inc dx
+    mov si, P_SHADOW
+    call ellipse
+    mov ax, [fc_h]              ; handle zone = top 1/6
+    xor dx, dx
+    mov cx, 6
+    div cx
+    inc ax
+    mov [fc_t], ax
+    mov ax, [fc_w]              ; body
+    shr ax, 1
+    neg ax
+    add ax, [fc_x]
+    mov [fc_l], ax
+    mov bx, [fc_y]
+    inc bx
+    sub bx, [fc_h]
+    add bx, [fc_t]
+    mov cx, [fc_w]
+    mov dx, [fc_h]
+    sub dx, [fc_t]
+    mov si, P_RED
+    call rect
+    mov ax, [fc_w]              ; shaded side
+    xor dx, dx
+    mov cx, 5
+    div cx
+    mov cx, ax
+    inc cx
+    mov ax, [fc_l]
+    add ax, [fc_w]
+    sub ax, cx
+    mov dx, [fc_h]
+    sub dx, [fc_t]
+    mov si, P_REDC2
+    call rect
+    mov ax, [fc_w]              ; highlight
+    shr ax, 3
+    mov cx, ax
+    inc cx
+    add ax, [fc_l]
+    mov dx, [fc_h]
+    shr dx, 1
+    mov si, P_REDC3
+    call rect
+    mov ax, [fc_w]              ; white band
+    shr ax, 2
+    neg ax
+    add ax, [fc_x]
+    mov cx, [fc_w]
+    shr cx, 1
+    mov bx, [fc_h]
+    shr bx, 1
+    add bx, [fc_y]
+    sub bx, [fc_h]
+    mov dx, [fc_h]
+    shr dx, 3
+    inc dx
+    mov si, P_WHITE
+    call rect
+    mov bx, [fc_y]              ; handle (dark) and cap (yellow)
+    inc bx
+    sub bx, [fc_h]
+    mov ax, [fc_w]
+    shr ax, 3
+    add ax, [fc_l]
+    mov cx, [fc_w]
+    shr cx, 1
+    mov dx, [fc_t]
+    mov si, P_BUMP
+    call rect
+    mov ax, [fc_w]
+    shr ax, 3
+    add ax, [fc_x]
+    mov cx, [fc_w]
+    shr cx, 2
+    inc cx
+    mov si, P_YELLOW
+    call rect
+.o: popa
+    ret
+
+; hw_player  draws our own car once per frame (chase view only)
+hw_player:
+    cmp byte [vchase], 0
+    je .r
+    cmp byte [p_drawn], 0
+    jne .r
+    pusha
+    mov byte [p_drawn], 1
+    mov bx, PZ_R4
+    call geom4
+    mov ax, [camf]              ; car x relative to the (lagging) camera
+    sub ax, [camx]
+    imul word [t_lw]
+    shrd ax, dx, 10
+    add ax, 320
+    mov cx, [t_lw]
+    mov dx, cx
+    shr dx, 2
+    sub cx, dx                  ; 3/4 of a lane, like the traffic
+    mov bx, H0+PZ_R4/2
+    call draw_player_car
+    popa
+.r: ret
+
+; draw_player_car  AX=centre x BX=bottom y CX=width  (brake lights glow)
+draw_player_car:
+    push si
+    mov si, P_TAIL
+    cmp byte [keys+39h], 0
+    jne .b
+    cmp byte [braking], 0
+    je .n
+.b: mov si, P_BRAKE
+.n: mov [cb_tail], si
+    mov si, P_PLAYC
+    call draw_car_back
+    mov word [cb_tail], P_TAIL
+    pop si
+    ret
+
+draw_one_car:                   ; BX -> car record
+    pusha
+    mov ax, ZK4
+    mov dx, 1
+    mov cx, [bx+2]
+    div cx                      ; r4
+    mov dx, [rowmax]
+    shl dx, 1
+    cmp ax, dx
+    ja .out
+    cmp ax, 2
+    jb .out
+    mov [t_r], ax
+    movzx ax, byte [bx+1]
+    mov [c_pal], ax
+    movzx ax, byte [bx]
+    mov [c_lane], ax
+    mov bx, [t_r]
+    call geom4
+    mov ax, [c_lane]
+    dec ax
+    imul word [t_lw]
+    add ax, [t_cx]
+    mov di, ax                  ; car centre x
+    mov cx, [t_lw]
+    mov ax, cx
+    shr ax, 2
+    sub cx, ax                  ; width = 3/4 lane
+    mov si, [c_pal]
+    mov ax, di
+    mov bx, [t_r]
+    shr bx, 1
+    add bx, H0
+    call draw_car_back
+.out:
+    popa
+    ret
+
+; ------------------------------------------------------------
+;  draw_car_back  AX=centre x BX=bottom y CX=width SI=colour base
+;  (colour base = main, +1 dark, +2 light)
+;  A rear view of a saloon: shadow, wheels, cabin with glass and
+;  brake light, curved body, bumper, tail lights, number plate.
+; ------------------------------------------------------------
+fw:                             ; AX = cb_w * BX / 32
+    push dx
+    mov ax, [cb_w]
+    mul bx
+    shr ax, 5
+    pop dx
+    ret
+fh:                             ; AX = cb_h * BX / 32
+    push dx
+    mov ax, [cb_h]
+    mul bx
+    shr ax, 5
+    pop dx
+    ret
+
+%macro CBR 5                    ; x y w h (1/32 of car) colour
+    mov bx, %1
+    call fw
+    add ax, [cb_x]
+    push ax
+    mov bx, %2
+    call fh
+    add ax, [cb_y]
+    push ax
+    mov bx, %3
+    call fw
+    inc ax
+    push ax
+    mov bx, %4
+    call fh
+    inc ax
+    mov dx, ax
+    pop cx
+    pop bx
+    pop ax
+    mov si, %5
+    call rect
+%endmacro
+
+draw_car_back:
+    pusha
+    mov [cb_w], cx
+    mov [cb_bot], bx
+    mov [cb_cx], ax
+    mov [cb_m], si
+    inc si
+    mov [cb_d], si
+    inc si
+    mov [cb_l], si
+    mov ax, [cb_cx]
+    mov dx, cx
+    shr dx, 1
+    sub ax, dx
+    mov [cb_x], ax
+    mov ax, cx
+    imul ax, 13
+    shr ax, 4
+    inc ax
+    mov [cb_h], ax
+    mov bx, [cb_bot]
+    sub bx, ax
+    inc bx
+    mov [cb_y], bx
+    cmp word [cb_w], 10
+    jae .nt
+    mov ax, [cb_x]              ; far away: a coloured block
+    mov bx, [cb_y]
+    mov cx, [cb_w]
+    inc cx
+    mov dx, [cb_h]
+    mov si, [cb_m]
+    call rect
+    jmp .out
+.nt:
+    cmp word [cb_w], 28
+    jae .full
+    ; ---- medium size ----
+    mov ax, [cb_x]
+    mov bx, [cb_y]
+    mov cx, [cb_h]
+    shr cx, 1
+    add bx, cx
+    mov cx, [cb_w]
+    mov dx, [cb_h]
+    sub dx, [cb_h]
+    mov dx, [cb_h]
+    shr dx, 1
+    mov si, [cb_m]
+    call rect                   ; lower body
+    mov ax, [cb_w]
+    shr ax, 3
+    add ax, [cb_x]
+    mov bx, [cb_y]
+    mov cx, [cb_w]
+    mov dx, [cb_w]
+    shr dx, 2
+    sub cx, dx
+    mov dx, [cb_h]
+    shr dx, 1
+    mov si, [cb_m]
+    call rect                   ; cabin
+    mov ax, [cb_w]
+    shr ax, 2
+    add ax, [cb_x]
+    mov bx, [cb_h]
+    shr bx, 3
+    add bx, [cb_y]
+    mov cx, [cb_w]
+    shr cx, 1
+    mov dx, [cb_h]
+    shr dx, 2
+    mov si, P_GLASS
+    call rect
+    mov ax, [cb_x]
+    inc ax
+    mov bx, [cb_h]
+    shr bx, 1
+    add bx, [cb_y]
+    inc bx
+    mov cx, [cb_w]
+    shr cx, 2
+    mov dx, [cb_h]
+    shr dx, 3
+    inc dx
+    mov si, [cb_tail]
+    call rect
+    mov ax, [cb_x]
+    add ax, [cb_w]
+    sub ax, cx
+    dec ax
+    call rect
+    jmp .out
+
+.full:
+    ; shadow on the road
+    mov ax, [cb_cx]
+    mov bx, [cb_bot]
+    mov cx, [cb_w]
+    imul cx, 19
+    shr cx, 5
+    mov dx, [cb_h]
+    shr dx, 3
+    inc dx
+    sub bx, 1
+    mov si, P_SHADOW
+    call ellipse
+    ; wheels
+    CBR 3, 22, 6, 10, P_TIRE
+    CBR 23, 22, 6, 10, P_TIRE
+    ; cabin (trapezoid roof) and glass
+    mov ax, [cb_h]
+    imul ax, 14
+    shr ax, 5
+    inc ax
+    mov [cb_ch], ax
+    xor di, di
+.cab:
+    mov ax, [cb_w]
+    mul di
+    xor dx, dx
+    div word [cb_ch]            ; u = W*k/ch
+    imul ax, 3
+    mov bx, ax
+    mov ax, [cb_w]
+    imul ax, 5
+    sub ax, bx
+    shr ax, 5
+    mov [cb_in], ax             ; inset of this row
+    mov bx, [cb_y]
+    add bx, di
+    mov ax, [cb_x]
+    add ax, [cb_in]
+    mov cx, [cb_w]
+    mov dx, [cb_in]
+    shl dx, 1
+    sub cx, dx
+    mov dx, 1
+    mov si, [cb_m]
+    call rect                   ; roof / pillars
+    mov ax, [cb_ch]             ; glass rows from ch/7 to ch-ch/9
+    xor dx, dx
+    mov cx, 7
+    div cx
+    cmp di, ax
+    jb .nx
+    mov cx, [cb_ch]
+    mov ax, [cb_ch]
+    xor dx, dx
+    mov si, 9
+    div si
+    sub cx, ax
+    cmp di, cx
+    jae .nx
+    mov ax, [cb_w]              ; glass inset = inset + W/14
+    xor dx, dx
+    mov si, 14
+    div si
+    add ax, [cb_in]
+    inc ax
+    mov si, ax
+    mov cx, [cb_w]
+    sub cx, ax
+    sub cx, ax
+    mov ax, [cb_x]
+    add ax, si
+    mov bx, [cb_y]
+    add bx, di
+    mov dx, 1
+    mov si, P_GLASS
+    mov bp, [cb_ch]
+    imul bp, 2
+    mov [cb_t], bp
+    mov bp, di
+    imul bp, 5
+    cmp bp, [cb_t]
+    jae .gl
+    mov si, P_GLASSH            ; sky reflection in the upper glass
+.gl:
+    call rect
+.nx:
+    inc di
+    cmp di, [cb_ch]
+    jb .cab
+    ; lower body (rounded)
+    mov ax, [cb_h]
+    imul ax, 14
+    shr ax, 5
+    add ax, [cb_y]
+    mov bx, ax
+    mov ax, [cb_x]
+    mov cx, [cb_w]
+    mov dx, [cb_h]
+    imul dx, 15
+    shr dx, 5
+    mov si, [cb_m]
+    mov di, [cb_w]
+    shr di, 4
+    inc di
+    call rrect
+    CBR 1, 23, 30, 6, [cb_d]    ; lower bumper shade
+    CBR 2, 15, 28, 1, [cb_l]    ; shoulder highlight
+    CBR 0, 11, 3, 5, [cb_d]     ; mirrors
+    CBR 29, 11, 3, 5, [cb_d]
+    CBR 13, 5, 6, 2, [cb_tail]     ; third brake light
+    CBR 2, 17, 9, 5, [cb_tail]     ; tail lights
+    CBR 21, 17, 9, 5, [cb_tail]
+    CBR 3, 17, 4, 2, P_TAILH
+    CBR 24, 17, 4, 2, P_TAILH
+    CBR 12, 21, 8, 4, P_PLATE   ; number plate
+    CBR 3, 29, 26, 2, P_BUMP    ; under-bumper
+.out:
+    popa
+    ret
+
+; draw_barrier  AX=centre x BX=base y CX=width : red/white striped bar
+draw_barrier:
+    pusha
+    mov dx, cx
+    shr dx, 1
+    sub ax, dx                  ; left edge
+    mov [fc_l], ax
+    mov [fc_w], cx
+    mov dx, cx
+    shr dx, 3
+    add dx, 3
+    mov [fc_h], dx              ; bar height
+    mov di, dx                  ; leg height
+    shr di, 1
+    inc di
+    mov cx, [fc_w]              ; legs
+    shr cx, 4
+    inc cx
+    push bx
+    sub bx, di
+    inc bx
+    mov dx, di
+    mov si, P_BUMP
+    call rect
+    mov ax, [fc_l]
+    add ax, [fc_w]
+    sub ax, cx
+    call rect
+    pop bx
+    sub bx, di                  ; the bar sits on the legs
+    inc bx
+    sub bx, [fc_h]
+    mov ax, [fc_l]
+    mov cx, [fc_w]
+    mov dx, [fc_h]
+    mov si, P_RED
+    call rect
+    mov cx, [fc_w]              ; 3 white stripes
+    shr cx, 3
+    inc cx
+    mov bp, 1
+.s: mov ax, [fc_w]
+    imul ax, bp
+    shr ax, 2
+    add ax, [fc_l]
+    sub ax, 2
+    mov si, P_WHITE
+    call rect
+    inc bp
+    cmp bp, 4
+    jb .s
+    popa
+    ret
+
+; draw_cone  AX=centre x BX=base y CX=width
+draw_cone:
+    pusha
+    mov [c_x], ax
+    mov [c_y], bx
+    mov [c_w], cx
+    mov ax, cx
+    xor dx, dx
+    mov bx, 5
+    div bx
+    add ax, cx
+    inc ax
+    mov [c_h], ax               ; height
+    mov ax, [c_x]               ; shadow
+    mov bx, [c_y]
+    mov dx, [c_w]
+    shr dx, 3
+    inc dx
+    mov cx, [c_w]
+    mov si, P_SHADOW
+    call ellipse
+    xor si, si
+.r: cmp si, [c_h]
+    jge .done
+    mov ax, si
+    mul word [c_w]
+    mov bx, [c_h]
+    shl bx, 1
+    xor dx, dx
+    div bx
+    inc ax                      ; half width of this row
+    mov di, ax
+    mov ax, si                  ; stripe between 40 % and 60 % of height
+    mov cx, 10
+    mul cx
+    xor dx, dx
+    div word [c_h]
+    mov bp, P_CONE
+    cmp ax, 4
+    jb .col
+    cmp ax, 6
+    jae .col
+    mov bp, P_CONEW
+.col:
+    mov ax, [c_x]
+    sub ax, di
+    mov bx, [c_y]
+    sub bx, [c_h]
+    add bx, si
+    mov cx, di
+    shl cx, 1
+    inc cx
+    mov dx, 1
+    push si
+    mov si, bp
+    call rect
+    pop si
+    inc si
+    jmp .r
+.done:
+    mov ax, [c_x]               ; base plate
+    mov cx, [c_w]
+    shr cx, 1
+    sub ax, cx
+    mov bx, [c_y]
+    mov cx, [c_w]
+    inc cx
+    mov dx, [c_w]
+    shr dx, 3
+    inc dx
+    mov si, P_CONE
+    call rect
+    popa
+    ret
+
+; ============================================================
+;  HIGHWAY  -  game logic  (70 Hz, one frame per vertical retrace)
+; ============================================================
+hw_reset:
+    pusha
+    xor ax, ax
+    mov [speed], ax
+    mov [distance], ax
+    mov [score], ax
+    mov [dist_acc], ax
+    mov [fuel_cnt], ax
+    mov [time_cnt], ax
+    mov [wpos], ax
+    mov [zacc], ax
+    mov [pat_idx], ax
+    mov [dz8], ax
+    mov [rspeed], ax
+    mov [rzacc], ax
+    mov [steer], ax
+    mov [brkf], ax
+    mov [thr], al
+    mov [braking], al
+    mov [crash_cnt], al
+    mov [steer_dir], al
+    mov word [fuel], 100
+    mov word [time_left], 100
+    mov byte [player_lane], 1
+    mov word [camf], 1024
+    mov word [camc], 1024
+    mov word [camx], 1024
+    mov word [cam_v], 0
+    mov byte [vchase], 0
+    mov word [rowmax], 160
+    mov word [fpat], 0
+    mov byte [fmsg], 0
+    mov byte [flane], 2
+    mov word [fz], 6000
+    mov bx, cars
+    mov byte [bx], 0
+    mov byte [bx+1], P_BLUEC
+    mov word [bx+2], 3040
+    mov byte [bx+CARSZ], 2
+    mov byte [bx+CARSZ+1], P_TEALC
+    mov word [bx+CARSZ+2], 5200
+    mov byte [bx+2*CARSZ], 1
+    mov byte [bx+2*CARSZ+1], P_WHITEC
+    mov word [bx+2*CARSZ+2], 7600
+    mov byte [bx+3*CARSZ], 0
+    mov byte [bx+3*CARSZ+1], P_REDC
+    mov word [bx+3*CARSZ+2], 10400
+    popa
+    ret
+
+; speed_ctrl  AX = top speed (1/16 km/h): Up accelerates, Space brakes
+speed_ctrl:
+    ; throttle builds up over 16 ticks, pull fades towards top speed,
+    ; brake force builds up, and the car rolls off slowly on release
+    pusha
+    mov bx, ax                  ; top speed
+    cmp byte [keys+39h], 0
+    je .nsp
+    mov byte [braking], 1
+.nsp:
+    cmp byte [keys+48h], 0
+    je .noup
+    cmp byte [keys+39h], 0
+    jne .noup
+    mov byte [braking], 0
+    cmp byte [thr], 16
+    jae .t
+    inc byte [thr]
+.t: movzx ax, byte [thr]        ; a = ACC * thr / 16
+    imul ax, ACC
+    shr ax, 4
+    mov cx, ax
+    mul word [speed]            ; a -= a * speed / (2 * top)
+    shl bx, 1
+    div bx
+    shr bx, 1
+    sub cx, ax
+    cmp cx, 1
+    jge .a
+    mov cx, 1
+.a: mov ax, [speed]
+    add ax, cx
+    cmp ax, bx
+    jbe .s1
+    mov ax, bx
+.s1:
+    mov [speed], ax
+    jmp .br
+.noup:
+    sub byte [thr], 3           ; pedal released
+    jns .rl
+    mov byte [thr], 0
+.rl:
+    cmp byte [braking], 0
+    jne .br
+    mov ax, [speed]
+    sub ax, DRAG
+    jns .s3
+    xor ax, ax
+.s3:
+    mov [speed], ax
+.br:
+    cmp byte [braking], 0
+    jne .bk
+    mov word [brkf], 0
+    jmp .done
+.bk:
+    mov ax, [brkf]
+    add ax, BRKR
+    cmp ax, BRK
+    jbe .bf
+    mov ax, BRK
+.bf:
+    mov [brkf], ax
+    mov ax, [speed]
+    sub ax, [brkf]
+    jg .s2
+    xor ax, ax
+    mov byte [braking], 0
+.s2:
+    mov [speed], ax
+.done:
+    popa
+    ret
+
+; rev_ctrl  AX = top reverse speed : Down accelerates, release / Space brakes
+rev_ctrl:
+    push ax
+    push bx
+    mov bx, ax
+    mov ax, [rspeed]
+    cmp byte [keys+50h], 0
+    je .dec
+    cmp byte [keys+39h], 0
+    jne .dec
+    add ax, RACC
+    cmp ax, bx
+    jbe .st
+    mov ax, bx
+    jmp .st
+.dec:
+    sub ax, RBRK
+    jns .st
+    xor ax, ax
+.st:
+    mov [rspeed], ax
+    pop bx
+    pop ax
+    ret
+
+hw_update:
+    pusha
+    mov ax, MAXH
+    call speed_ctrl
+    cmp byte [keys_new+4Bh], 0  ; Left
+    je .nl
+    mov byte [keys_new+4Bh], 0
+    cmp byte [player_lane], 0
+    je .nl
+    dec byte [player_lane]
+.nl:
+    cmp byte [keys_new+4Dh], 0  ; Right
+    je .nr
+    mov byte [keys_new+4Dh], 0
+    cmp byte [player_lane], 2
+    jae .nr
+    inc byte [player_lane]
+.nr:
+    ; camera glides to the lane: it speeds up, cruises, then slows
+    ; down (rate-limited velocity), so there is no jump or snap
+    movzx ax, byte [player_lane]
+    shl ax, 10
+    mov [cam_tgt], ax
+    sub ax, [camf]              ; error
+    mov bx, ax                  ; keep it for the indicator
+    cwd
+    mov cx, 6
+    idiv cx                     ; wanted speed = error / 6
+    cmp bx, 0
+    je .vw
+    jl .vneg
+    cmp ax, CAMMIN
+    jge .vw
+    mov ax, CAMMIN
+    jmp .vw
+.vneg:
+    cmp ax, -CAMMIN
+    jle .vw
+    mov ax, -CAMMIN
+.vw:
+    cmp ax, CAMV
+    jle .v1
+    mov ax, CAMV
+.v1:
+    cmp ax, -CAMV
+    jge .v2
+    mov ax, -CAMV
+.v2:
+    sub ax, [cam_v]             ; change of speed, limited
+    cmp ax, CAMA
+    jle .a1
+    mov ax, CAMA
+.a1:
+    cmp ax, -CAMA
+    jge .a2
+    mov ax, -CAMA
+.a2:
+    add ax, [cam_v]
+    mov [cam_v], ax
+    add [camf], ax
+    mov ax, [cam_tgt]           ; close enough: settle exactly
+    sub ax, [camf]
+    cmp ax, CAMMIN
+    jg .ns
+    cmp ax, -CAMMIN
+    jl .ns
+    mov ax, [cam_tgt]
+    mov [camf], ax
+    mov word [cam_v], 0
+.ns:
+    mov byte [steer_dir], 0     ; indicator while changing lane
+    cmp bx, 64
+    jle .n1
+    mov byte [steer_dir], 1
+.n1:
+    cmp bx, -64
+    jge .n2
+    mov byte [steer_dir], 0FFh
+.n2:
+    mov ax, [cam_v]             ; wheel angle follows the side speed
+    imul ax, 6
+    cwd
+    mov cx, 5
+    idiv cx
+    call steer_ease
+    mov ax, [camf]              ; chase camera trails the car a little
+    sub ax, [camc]
+    mov cx, ax
+    sar ax, 2
+    jnz .cc
+    mov ax, cx
+.cc:
+    add [camc], ax
+    mov word [dz8], 0           ; world movement this frame (1/8 units)
+    mov ax, [speed]
+    test ax, ax
+    jz .still
+    add ax, [zacc]
+    mov cx, ax
+    shr cx, 5
+    and ax, 31
+    mov [zacc], ax
+    mov [dz8], cx
+    mov word [rspeed], 0
+    jmp .moved
+.still:
+    mov ax, 640                 ; Down: reverse (ramps up, speed 0 only)
+    call rev_ctrl
+    mov ax, [rspeed]
+    test ax, ax
+    jz .moved
+    add ax, [rzacc]
+    mov cx, ax
+    shr cx, 5
+    and ax, 31
+    mov [rzacc], ax
+    neg cx
+    mov [dz8], cx
+.moved:
+    mov ax, [wpos]
+    add ax, [dz8]
+    cmp ax, WRAP
+    jl .s1
+    sub ax, WRAP
+.s1:
+    cmp ax, 0
+    jge .s2
+    add ax, WRAP
+.s2:
+    mov [wpos], ax
+    mov ax, [speed]             ; distance and score
+    test ax, ax
+    jz .rev
+    add [dist_acc], ax
+.dl:
+    cmp word [dist_acc], DISTT
+    jb .dd
+    sub word [dist_acc], DISTT
+    inc word [distance]
+    add word [score], SCORE_M
+    jmp .dl
+.rev:
+    cmp word [dz8], 0
+    jge .dd
+    sub word [dist_acc], REVD
+    jns .dd
+    add word [dist_acc], DISTT
+    cmp word [distance], 0
+    je .dd
+    dec word [distance]
+.dd:
+    call timers
+    cmp byte [crash_cnt], 0
+    je .cars
+    dec byte [crash_cnt]
+.cars:
+    mov bx, cars
+    mov cx, NCARS
+.cl:
+    mov ax, [bx+2]
+    sub ax, [dz8]
+    mov [bx+2], ax
+    cmp ax, ZGONE8
+    jg .alive
+    call respawn_car
+    jmp .nc
+.alive:
+    mov dl, [bx]
+    cmp dl, [player_lane]
+    jne .nc
+    cmp ax, ZHIT8
+    jg .nc
+    mov word [speed], 0         ; CRASH
+    mov byte [braking], 0
+    mov byte [crash_cnt], 60
+    mov ax, [score]
+    sub ax, CRASH_PEN
+    jae .sc
+    xor ax, ax
+.sc:
+    mov [score], ax
+    call respawn_car
+.nc:
+    add bx, CARSZ
+    dec cx
+    jnz .cl
+    cmp byte [fmsg], 0          ; fuel can
+    je .fm
+    dec byte [fmsg]
+.fm:
+    mov ax, [fz]
+    sub ax, [dz8]
+    mov [fz], ax
+    cmp ax, ZGONE8
+    jg .fa
+    call respawn_fuel           ; missed it
+    jmp .fd
+.fa:
+    cmp ax, 20000               ; reversed far away from it
+    jl .fb
+    call respawn_fuel
+    jmp .fd
+.fb:
+    mov dl, [flane]
+    cmp dl, [player_lane]
+    jne .fd
+    cmp ax, ZHIT8
+    jg .fd
+    mov ax, [fuel]              ; picked up
+    add ax, FUEL_ADD
+    cmp ax, 100
+    jbe .fu
+    mov ax, 100
+.fu:
+    mov [fuel], ax
+    add word [score], FUEL_BONUS
+    mov byte [fmsg], 70
+    call respawn_fuel
+.fd:
+    popa
+    ret
+
+; respawn_fuel  next can: lane from a pattern, never on top of a car
+respawn_fuel:
+    pusha
+    mov si, [fpat]
+    inc word [fpat]
+    cmp word [fpat], 6
+    jb .p
+    mov word [fpat], 0
+.p: mov al, [fpat_lane+si]
+    mov [flane], al
+    shl si, 1
+    mov ax, [fpat_gap+si]
+    shl ax, 3
+    add ax, ZFAR8
+    mov [fz], ax
+    mov di, 3                   ; try the other lanes if a car is close
+.try:
+    mov bx, cars
+    mov cx, NCARS
+.c: mov al, [bx]
+    cmp al, [flane]
+    jne .nx
+    mov ax, [bx+2]
+    sub ax, [fz]
+    jns .ab
+    neg ax
+.ab:
+    cmp ax, 900
+    jb .bad
+.nx:
+    add bx, CARSZ
+    loop .c
+    jmp .ok
+.bad:
+    inc byte [flane]
+    cmp byte [flane], 3
+    jb .bl
+    mov byte [flane], 0
+.bl:
+    dec di
+    jnz .try
+    add word [fz], 1600         ; every lane busy: put it further away
+.ok:
+    popa
+    ret
+
+; time and fuel drain (both levels)
+timers:
+    push ax
+    inc word [cloud_t]
+    inc word [time_cnt]
+    cmp word [time_cnt], TIME_DIV
+    jb .f
+    mov word [time_cnt], 0
+    cmp word [time_left], 0
+    je .f
+    dec word [time_left]
+.f: mov ax, [speed]
+    shr ax, 1
+    add [fuel_cnt], ax
+    cmp word [fuel_cnt], FUELT
+    jb .d
+    sub word [fuel_cnt], FUELT
+    cmp word [fuel], 0
+    je .d
+    dec word [fuel]
+.d: pop ax
+    ret
+
+; respawn_car  BX -> car record: next lane / gap of the repeating pattern
+respawn_car:
+    push ax
+    push si
+    mov si, [pat_idx]
+    mov al, [pat_lane+si]
+    mov [bx], al
+    shl si, 1
+    mov ax, [pat_gap+si]
+    shl ax, 3
+    add ax, ZFAR8
+    mov [bx+2], ax
+    inc word [pat_idx]
+    cmp word [pat_idx], PAT_LEN
+    jb .ok
+    mov word [pat_idx], 0
+.ok:
+    pop si
+    pop ax
+    ret
+
+; hw_check_end  AL = 0 playing, 1 finished, 2 time up, 3 no fuel
+hw_check_end:
+    cmp word [distance], LEVEL_DIST
+    jb .t
+    mov al, 1
+    ret
+.t: cmp word [time_left], 0
+    jne .f
+    mov al, 2
+    ret
+.f: cmp word [fuel], 0
+    jne .n
+    mov al, 3
+    ret
+.n: xor al, al
+    ret
+
+; ---------- HUD of the highway ------------------------------
+draw_hud_hw:
+    pusha
+    call sb_reset
+    mov si, s_dist
+    call sb_str
+    mov ax, [distance]
+    xor cl, cl
+    call sb_num
+    mov si, s_of
+    call sb_str
+    mov si, strbuf
+    mov ax, 47
+    mov bx, 5
+    mov dl, P_WHITE
+    mov dh, 1
+    call text
+    call sb_reset
+    mov si, s_score
+    call sb_str
+    mov ax, [score]
+    xor cl, cl
+    call sb_num
+    mov si, strbuf
+    mov ax, 47
+    mov bx, 24
+    mov dl, P_YELLOW
+    mov dh, 1
+    call text
+    cmp byte [crash_cnt], 0
+    je .o
+    mov ax, 210
+    mov bx, 80
+    mov cx, 220
+    mov dx, 32
+    mov si, P_PILL
+    mov di, 8
+    call rrect
+    mov si, s_crash
+    mov ax, 320
+    mov bx, 88
+    mov dl, P_WHITE
+    mov dh, 1
+    call text_center
+.o: cmp byte [fmsg], 0
+    je .lf
+    mov ax, 230
+    mov bx, 120
+    mov cx, 180
+    mov dx, 30
+    mov si, P_PILL
+    mov di, 8
+    call rrect
+    mov si, s_fuelup
+    mov ax, 320
+    mov bx, 127
+    mov dl, P_GREEN
+    mov dh, 1
+    call text_center
+    jmp .x
+.lf:
+    cmp word [fuel], 20         ; blinking warning
+    jae .x
+    test word [cloud_t], 32
+    jz .x
+    mov si, s_lowfuel
+    mov ax, 320
+    mov bx, 127
+    mov dl, P_RED
+    mov dh, 1
+    call text_center
+.x: popa
+    ret
+
+draw_scene_hw:
+    mov al, [view]
+    mov [vchase], al
+    mov ax, [camf]
+    mov word [rowmax], 160
+    cmp byte [vchase], 0
+    je .v
+    mov ax, [camc]
+    mov word [rowmax], CHASE_ROWS
+.v: mov [camx], ax
+    call draw_world_hw
+    cmp byte [vchase], 0
+    jne .ch
+    call draw_cockpit
+    jmp .hd
+.ch:
+    call draw_hud_chase
+.hd:
+    call draw_hud_hw
+    mov al, [player_lane]
+    call draw_lanepanel
+    ret
+
+run_highway:
+    call hw_reset
+    call clear_edges
+    mov si, ip_hw
+    call interp_snap
+    mov word [ticks], 0
+.f: cmp byte [keys_new+1], 0
+    jne .esc
+    call view_key
+    call take_ticks             ; logic always runs at 70 steps / s,
+    mov cx, ax                  ; drawing as often as the PC can
+    jcxz .dr
+.u: cmp cx, 1
+    jne .nu
+    mov si, ip_hw               ; state before the newest step
+    call interp_snap
+.nu:
+    call hw_update
+    loop .u
+.dr:
+    mov si, ip_hw
+    call interp_begin
+    call draw_scene_hw
+    mov si, ip_hw
+    call interp_end
+    call present
+    call hw_check_end
+    or al, al
+    jz .f
+    cmp al, 1
+    jne .t
+    mov si, s_win
+    mov byte [msg_col], P_YELLOW
+    jmp .e
+.t: cmp al, 2
+    jne .n
+    mov si, s_timeup
+    mov byte [msg_col], P_RED
+    jmp .e
+.n: mov si, s_nofuel
+    mov byte [msg_col], P_RED
+.e: call end_screen
+.esc:
+    ret
+
+; ============================================================
+;  MENU AND END SCREEN
+; ============================================================
+menu:
+    call hw_reset
+    call clear_edges
+    mov word [ticks], 0
+.f: call wait_tick
+    add [cloud_t], ax
+    shl ax, 3
+    add word [wpos], ax
+    cmp word [wpos], WRAP
+    jl .s
+    sub word [wpos], WRAP
+.s: call draw_world_hw
+    call draw_cockpit
+    mov ax, 60
+    mov bx, 44
+    mov cx, 520
+    mov dx, 216
+    mov si, P_PILL
+    mov di, 12
+    call rrect
+    mov si, s_title
+    mov ax, 320
+    mov bx, 62
+    mov dl, P_OR2
+    mov dh, 2
+    call text_center
+    mov si, s_m1
+    mov ax, 320
+    mov bx, 122
+    mov dl, P_WHITE
+    mov dh, 1
+    call text_center
+    mov si, s_m2
+    mov bx, 152
+    call text_center
+    mov si, s_m3
+    mov bx, 182
+    call text_center
+    mov si, s_m4
+    mov bx, 214
+    mov dl, P_LGRAY
+    call text_center
+    mov si, s_m5
+    mov bx, 236
+    call text_center
+    call present
+    cmp byte [keys_new+2], 0
+    jne .one
+    cmp byte [keys_new+3], 0
+    jne .two
+    cmp byte [keys_new+1], 0
+    je .f
+    xor al, al
+    ret
+.one:
+    mov al, 1
+    ret
+.two:
+    mov al, 2
+    ret
+
+; view_key  C toggles cockpit view / chase view (behind the car)
+view_key:
+    cmp byte [keys_new+KEY_C], 0
+    je .n
+    mov byte [keys_new+KEY_C], 0
+    xor byte [view], 1
+.n: ret
+
+; present  show the frame: wait for the retrace only if the next
+; game tick has not come yet (we are ahead), so a slow frame never
+; loses a further 1/70 s waiting for the beam
+present:
+    cmp word [ticks], 0
+    jne .go
+    call wait_vsync
+.go:
+    call flip
+    ret
+
+; end_screen  SI = title, msg_col = title colour, score is shown
+end_screen:
+    pusha
+    mov [msg_si], si
+    mov ax, 60
+    mov bx, 124
+    mov cx, 520
+    mov dx, 144
+    mov si, P_PILL
+    mov di, 12
+    call rrect
+    mov si, [msg_si]
+    mov ax, 320
+    mov bx, 144
+    mov dl, [msg_col]
+    mov dh, 2
+    call text_center
+    call sb_reset
+    mov si, s_score
+    call sb_str
+    mov ax, [score]
+    xor cl, cl
+    call sb_num
+    mov si, strbuf
+    mov ax, 320
+    mov bx, 196
+    mov dl, P_WHITE
+    mov dh, 1
+    call text_center
+    mov si, s_press
+    mov bx, 228
+    mov dl, P_LGRAY
+    call text_center
+    call flip
+    call clear_edges
+    mov cx, 50                  ; ignore keys for a moment
+.w: call wait_vsync
+    loop .w
+    call clear_edges
+.k: call wait_vsync
+    cmp byte [any_key], 0
+    je .k
+    call clear_edges
+    popa
+    ret
+
+; ============================================================
+;  PARKING
+; ============================================================
+pk_reset:
+    pusha
+    xor ax, ax
+    mov [speed], ax
+    mov [zacc], ax
+    mov [fuel_cnt], ax
+    mov [time_cnt], ax
+    mov word [pk_x], PK_X0
+    mov [pk_z], ax
+    mov [pk_vx], ax
+    mov [pk_xacc], ax
+    mov [rspeed], ax
+    mov [rzacc], ax
+    mov [steer], ax
+    mov [brkf], ax
+    mov [thr], al
+    mov [braking], al
+    mov [crash_cnt], al
+    mov [steer_dir], al
+    mov byte [touches], 0
+    mov word [fuel], 60
+    mov word [time_left], PK_TIME
+    mov word [score], 1200
+    popa
+    ret
+
+; scale100  AX = signed cm, BX = row  ->  AX = AX*row/100
+scale100:
+    push cx
+    push dx
+    imul bx
+    mov cx, 100
+    idiv cx
+    pop dx
+    pop cx
+    ret
+
+pk_update:
+    pusha
+    mov ax, [pk_x]
+    mov [old_x], ax
+    mov ax, [pk_z]
+    mov [old_z], ax
+    mov ax, MAXP
+    call speed_ctrl
+    xor ax, ax                  ; wanted side speed
+    xor dx, dx                  ; wanted wheel angle
+    mov byte [steer_dir], 0
+    cmp byte [keys+4Bh], 0      ; Left (hold)
+    je .nl
+    sub ax, PVX
+    sub dx, MAXS
+    mov byte [steer_dir], 0FFh
+.nl:
+    cmp byte [keys+4Dh], 0      ; Right (hold)
+    je .nr
+    add ax, PVX
+    add dx, MAXS
+    mov byte [steer_dir], 1
+.nr:
+    sub ax, [pk_vx]             ; side speed ramps up / down
+    cmp ax, PVA
+    jle .va
+    mov ax, PVA
+.va:
+    cmp ax, -PVA
+    jge .vb
+    mov ax, -PVA
+.vb:
+    add [pk_vx], ax
+    mov ax, [speed]             ; steering only works while rolling:
+    add ax, [rspeed]            ; full effect from PK_ROLL up
+    cmp ax, PK_ROLL
+    jae .full
+    imul word [pk_vx]
+    mov cx, PK_ROLL
+    idiv cx
+    jmp .mv
+.full:
+    mov ax, [pk_vx]
+.mv:
+    add ax, [pk_xacc]           ; move by vx/16 cm, keep the rest
+    mov cx, ax
+    sar cx, 4
+    and ax, 15
+    mov [pk_xacc], ax
+    add [pk_x], cx
+    mov ax, dx
+    call steer_ease
+    cmp word [pk_x], -380
+    jge .c1
+    mov word [pk_x], -380
+    mov word [pk_vx], 0
+.c1:
+    cmp word [pk_x], 380
+    jle .c2
+    mov word [pk_x], 380
+    mov word [pk_vx], 0
+.c2:
+    mov ax, [speed]
+    test ax, ax
+    jz .still
+    mov dx, 13
+    mul dx
+    add ax, [zacc]
+    mov cx, ax
+    shr cx, 9
+    and ax, 511
+    mov [zacc], ax
+    add [pk_z], cx
+    mov word [rspeed], 0
+    jmp .moved
+.still:
+    mov ax, 256                 ; Down: reverse (ramps up, speed 0 only)
+    call rev_ctrl
+    mov ax, [rspeed]
+    test ax, ax
+    jz .moved
+    add ax, [rzacc]
+    mov cx, ax
+    shr cx, 6
+    and ax, 63
+    mov [rzacc], ax
+    sub [pk_z], cx
+.moved:
+    call timers
+    cmp byte [crash_cnt], 0
+    je .col
+    dec byte [crash_cnt]
+.col:
+    mov bx, pk_obj              ; touch check against every object
+    mov cx, NOBJ
+.o: mov ax, [pk_x]
+    sub ax, PK_HW
+    cmp ax, [bx+4]              ; player x0 < obj x1
+    jge .no
+    add ax, 2*PK_HW
+    cmp ax, [bx]                ; player x1 > obj x0
+    jle .no
+    mov ax, [pk_z]
+    sub ax, PK_REAR
+    cmp ax, [bx+6]
+    jge .no
+    add ax, PK_REAR+PK_FRONT
+    cmp ax, [bx+2]
+    jle .no
+    mov ax, [old_x]             ; touched: step back and lose points
+    mov [pk_x], ax
+    mov ax, [old_z]
+    mov [pk_z], ax
+    mov word [pk_vx], 0
+    mov word [pk_xacc], 0
+    mov word [speed], 0
+    mov word [rspeed], 0
+    mov byte [braking], 0
+    cmp byte [crash_cnt], 0     ; still leaning on it: no new penalty
+    jne .done
+    mov byte [crash_cnt], 60
+    inc byte [touches]
+    mov ax, [score]
+    sub ax, PK_PEN
+    jae .sc
+    xor ax, ax
+.sc:
+    mov [score], ax
+    jmp .done
+.no:
+    add bx, OBJSZ
+    dec cx
+    jnz .o
+.done:
+    popa
+    ret
+
+; pk_sensor  -> AX = distance (cm) to the nearest object
+pk_sensor:
+    push bx
+    push cx
+    push dx
+    push si
+    mov si, 9999
+    mov bx, pk_obj
+    mov cx, NOBJ
+.o: mov ax, [bx]                ; gap in x
+    mov dx, [pk_x]
+    add dx, PK_HW
+    sub ax, dx
+    mov dx, [pk_x]
+    sub dx, PK_HW
+    sub dx, [bx+4]
+    cmp dx, ax
+    jle .g1
+    mov ax, dx
+.g1:
+    cmp ax, 0
+    jge .gx
+    xor ax, ax
+.gx:
+    mov [tmp_gx], ax
+    mov ax, [bx+2]              ; gap in z
+    mov dx, [pk_z]
+    add dx, PK_FRONT
+    sub ax, dx
+    mov dx, [pk_z]
+    sub dx, PK_REAR
+    sub dx, [bx+6]
+    cmp dx, ax
+    jle .g2
+    mov ax, dx
+.g2:
+    cmp ax, 0
+    jge .gz
+    xor ax, ax
+.gz:
+    cmp ax, [tmp_gx]
+    jge .m
+    mov ax, [tmp_gx]
+.m: cmp ax, si
+    jge .n
+    mov si, ax
+.n: add bx, OBJSZ
+    dec cx
+    jnz .o
+    mov ax, si
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    ret
+
+; pk_check_end  AL = 0 playing, 1 parked, 2 time up, 3 no fuel
+pk_check_end:
+    cmp byte [touches], PK_MAXT
+    jb .ok
+    mov al, 4
+    ret
+.ok:
+    cmp word [speed], 0
+    jne .t
+    cmp word [rspeed], 0
+    jne .t
+    cmp word [pk_x], -(BAY_X1-PK_HW)
+    jl .t
+    cmp word [pk_x], BAY_X1-PK_HW
+    jg .t
+    cmp word [pk_z], BAY_Z0+PK_REAR
+    jl .t
+    cmp word [pk_z], BAY_Z1-PK_FRONT
+    jg .t
+    mov al, 1
+    ret
+.t: cmp word [time_left], 0
+    jne .f
+    mov al, 2
+    ret
+.f: cmp word [fuel], 0
+    jne .n
+    mov al, 3
+    ret
+.n: xor al, al
+    ret
+
+; ---------- parking world ------------------------------------
+; lot_cross  AX = z (cm)  BX = x1  CX = x2   white line across the lot
+lot_cross:
+    pusha
+    mov [d_cx], bx
+    mov [d_cy], cx
+    sub ax, [vz]
+    cmp ax, [pk_near]
+    jl .out
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    cmp ax, [rowmax]
+    ja .out
+    mov [d_r], ax
+    mov bx, ax
+    mov ax, [d_cx]
+    sub ax, [pk_x]
+    call scale100
+    add ax, 320
+    mov [d_w], ax
+    mov bx, [d_r]
+    mov ax, [d_cy]
+    sub ax, [pk_x]
+    call scale100
+    add ax, 320
+    sub ax, [d_w]
+    mov cx, ax
+    mov ax, [d_w]
+    mov bx, [d_r]
+    add bx, H0
+    mov dx, [d_r]
+    shr dx, 5
+    inc dx
+    mov si, P_WHITE
+    call rect
+.out:
+    popa
+    ret
+
+; lot_side  AX = x (cm)  BX = z0  CX = z1     white line along the lot
+lot_side:
+    pusha
+    mov [d_cx], ax
+    mov [d_cy], bx
+    mov [d_w], cx
+    mov ax, cx
+    sub ax, [vz]
+    cmp ax, [pk_near]
+    jl .out
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    mov [d_r], ax               ; far row
+    cmp ax, [rowmax]
+    ja .out
+    test ax, ax
+    jnz .f
+    inc word [d_r]
+.f: mov ax, [d_cy]
+    sub ax, [vz]
+    mov bp, [rowmax]
+    cmp ax, [pk_near]
+    jl .nr
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    mov bp, ax
+.nr:
+    mov di, [d_r]
+.l: cmp di, bp
+    jg .out
+    mov bx, di
+    mov ax, [d_cx]
+    sub ax, [pk_x]
+    call scale100
+    add ax, 320
+    mov cx, di
+    shr cx, 5
+    inc cx
+    sub ax, 0
+    mov bx, di
+    add bx, H0
+    mov dx, 1
+    mov si, P_WHITE
+    call rect
+    inc di
+    jmp .l
+.out:
+    popa
+    ret
+
+draw_world_pk:
+    pusha
+    call draw_sky
+    call far_hills
+    mov si, pk_city
+    call towers
+    xor di, di                  ; trees
+.tr:
+    mov ax, di
+    imul ax, 74
+    add ax, 24
+    mov bx, 150
+    mov cx, 26
+    mov si, P_TREE
+    test di, 1
+    jz .tc
+    mov si, P_TREED
+    sub bx, 4
+.tc:
+    call disc
+    mov ax, di
+    imul ax, 74
+    add ax, 14
+    sub bx, 8
+    mov cx, 12
+    mov si, P_TREEL
+    call disc
+    inc di
+    cmp di, 9
+    jb .tr
+    RECT 0, 154, 640, 20, P_FENCE
+    xor di, di                  ; fence posts
+.fp:
+    mov ax, di
+    shl ax, 3
+    mov bx, 154
+    mov cx, 2
+    mov dx, 20
+    mov si, P_FENCED
+    call rect
+    inc di
+    cmp di, 80
+    jb .fp
+    RECT 0, 162, 640, 2, P_FENCED
+    mov dx, [rowmax]
+    inc dx
+    RECT 0, 174, 640, dx, P_LOT
+    ; ----- lot markings -----
+    mov ax, 1470
+    mov bx, -420
+    mov cx, 420
+    call lot_cross
+    mov ax, 2200
+    call lot_cross
+    mov ax, -215
+    mov bx, 720
+    mov cx, 2200
+    call lot_side
+    mov ax, 215
+    call lot_side
+    mov ax, -420
+    call lot_side
+    mov ax, 420
+    call lot_side
+    ; ----- the bay (ground) -----
+    mov ax, BAY_Z1
+    sub ax, [vz]
+    jle .nobay
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    mov [bay_rf], ax            ; far row
+    cmp ax, [rowmax]
+    ja .nobay
+    test ax, ax
+    jnz .f1
+    mov word [bay_rf], 1
+.f1:
+    mov ax, BAY_Z0
+    sub ax, [vz]
+    push word [rowmax]
+    pop word [bay_rn]
+    cmp ax, [pk_near]
+    jl .rn
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    mov [bay_rn], ax
+.rn:
+    mov di, [bay_rf]
+.br:
+    cmp di, [bay_rn]
+    jg .bdone
+    mov bx, di
+    mov ax, -BAY_X1
+    sub ax, [pk_x]
+    call scale100
+    add ax, 320
+    mov [t_x], ax               ; left edge
+    mov ax, BAY_X1
+    sub ax, [pk_x]
+    call scale100
+    add ax, 320
+    mov cx, ax                  ; right edge
+    mov ax, [t_x]
+    mov bx, di
+    add bx, H0
+    mov si, P_BAY
+    call hspan
+    mov si, P_LGRAY
+    mov bx, di
+    add bx, H0
+    mov ax, [t_x]
+    mov dx, cx
+    mov cx, ax
+    add cx, 2
+    call hspan                  ; left border
+    mov cx, dx
+    mov ax, dx
+    sub ax, 2
+    call hspan                  ; right border
+    cmp di, [bay_rf]
+    je .edge
+    cmp di, [bay_rn]
+    jne .nxt
+.edge:
+    mov ax, [t_x]
+    mov cx, dx
+    call hspan                  ; far / near edge line
+.nxt:
+    inc di
+    jmp .br
+.bdone:
+    mov ax, BAY_Z0+BAY_Z1       ; the letter P
+    shr ax, 1
+    sub ax, [vz]
+    cmp ax, [pk_near]
+    jl .nobay
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    cmp ax, [rowmax]
+    ja .nobay
+    mov bx, ax
+    push bx
+    xor ax, ax
+    sub ax, [pk_x]
+    call scale100
+    add ax, 320
+    pop bx
+    add bx, H0
+    sub bx, 16
+    mov si, s_p
+    mov dl, P_WHITE
+    mov dh, 2
+    call text_center
+.nobay:
+    ; ----- parked cars and cones, far to near -----
+    mov byte [p_drawn], 0
+    mov bp, pk_obj
+    mov di, NOBJ
+.ob:
+    mov ax, [pk_z]              ; chase view: our car goes in front of
+    sub ax, PK_REAR             ; every object that is farther away
+    cmp [bp+2], ax
+    jge .nfar
+    call pk_player
+.nfar:
+    mov ax, [bp+2]
+    sub ax, [vz]
+    cmp ax, [pk_near]
+    jl .skip
+    mov cx, ax
+    mov ax, ZKP2
+    xor dx, dx
+    div cx
+    cmp ax, [rowmax]
+    ja .skip
+    test ax, ax
+    jz .skip
+    mov [t_r], ax
+    mov bx, ax
+    mov ax, [bp]
+    sub ax, [pk_x]
+    call scale100
+    mov [t_x], ax               ; left (relative to 320)
+    mov bx, [t_r]
+    mov ax, [bp+4]
+    sub ax, [pk_x]
+    call scale100
+    mov cx, ax
+    sub cx, [t_x]               ; width in pixels
+    add ax, [t_x]
+    sar ax, 1
+    add ax, 320                 ; centre x
+    mov bx, [t_r]
+    add bx, H0
+    cmp word [bp+8], 1
+    je .cone
+    cmp word [bp+8], 2
+    je .bar
+    mov si, [bp+10]
+    call draw_car_back
+    jmp .skip
+.bar:
+    call draw_barrier
+    jmp .skip
+.cone:
+    call draw_cone
+.skip:
+    add bp, OBJSZ
+    dec di
+    jnz .ob
+    call pk_player
+    popa
+    ret
+
+; pk_player  draws our own car once per frame (chase view only)
+pk_player:
+    cmp byte [vchase], 0
+    je .r
+    cmp byte [p_drawn], 0
+    jne .r
+    pusha
+    mov byte [p_drawn], 1
+    mov ax, ZKP2
+    xor dx, dx
+    mov cx, CHASE_PK-PK_REAR    ; distance camera -> our rear bumper
+    div cx
+    mov bx, ax                  ; row
+    mov cx, 2*PK_HW
+    imul cx, bx
+    mov ax, cx
+    xor dx, dx
+    mov cx, 100
+    div cx
+    mov cx, ax                  ; width in pixels
+    add bx, H0
+    mov ax, 320
+    call draw_player_car
+    popa
+.r: ret
+
+draw_hud_pk:
+    pusha
+    call sb_reset
+    mov si, s_score
+    call sb_str
+    mov ax, [score]
+    xor cl, cl
+    call sb_num
+    mov si, strbuf
+    mov ax, 47
+    mov bx, 5
+    mov dl, P_YELLOW
+    mov dh, 1
+    call text
+    call sb_reset               ; touches so far
+    mov si, s_touches
+    call sb_str
+    movzx ax, byte [touches]
+    xor cl, cl
+    call sb_num
+    mov si, s_of3
+    call sb_str
+    mov si, strbuf
+    mov ax, 47
+    mov bx, 24
+    mov dl, P_WHITE
+    cmp byte [touches], PK_MAXT-1
+    jb .tc
+    mov dl, P_RED
+.tc:
+    call text
+    mov ax, 220                 ; banner
+    mov bx, 6
+    mov cx, 186
+    mov dx, 30
+    mov si, P_PILL
+    mov di, 14
+    call rrect
+    mov si, s_banner
+    mov ax, 313
+    mov bx, 13
+    mov dl, P_WHITE
+    mov dh, 1
+    call text_center
+    call pk_sensor              ; sensor text
+    cmp ax, 990
+    jbe .d
+    mov ax, 990
+.d: mov [tmp_gx], ax
+    xor dx, dx
+    mov cx, 10
+    div cx                      ; tenths of a metre
+    xor dx, dx
+    div cx                      ; AX = metres, DX = tenth
+    mov [tmp_gz], dx
+    call sb_reset
+    mov si, s_sensor
+    call sb_str
+    call sb_num_m
+    mov si, s_m
+    call sb_str
+    mov si, strbuf
+    mov ax, 320
+    mov bx, [sens_y]
+    mov dl, P_LGRAY
+    mov dh, 1
+    call text_center
+    mov ax, [tmp_gx]            ; lit segments = 8 - dist/25
+    xor dx, dx
+    mov cx, 25
+    div cx
+    mov cx, 8
+    sub cx, ax
+    jge .l
+    xor cx, cx
+.l: xor bp, bp
+.sg:
+    mov ax, bp
+    imul ax, 20
+    add ax, 242
+    mov di, P_SENOFF
+    cmp bp, cx
+    jae .col
+    mov di, P_GREEN
+    cmp bp, 3
+    jb .col
+    mov di, P_SENY
+    cmp bp, 5
+    jb .col
+    mov di, P_TAIL
+.col:
+    push cx
+    mov bx, [sens_y]
+    add bx, 22
+    mov cx, 16
+    mov dx, 11
+    mov si, di
+    mov di, 4
+    call rrect
+    pop cx
+    inc bp
+    cmp bp, 8
+    jb .sg
+    cmp byte [crash_cnt], 0
+    je .o
+    mov ax, 210
+    mov bx, 80
+    mov cx, 220
+    mov dx, 32
+    mov si, P_PILL
+    mov di, 8
+    call rrect
+    mov si, s_touch
+    mov ax, 320
+    mov bx, 88
+    mov dl, P_WHITE
+    mov dh, 1
+    call text_center
+.o: popa
+    ret
+
+; sb_num_m  appends "<metres>.<tenth>"  (AX metres, tmp_gz tenth)
+sb_num_m:
+    push ax
+    push cx
+    xor cl, cl
+    call sb_num
+    mov al, '.'
+    call sb_char
+    mov ax, [tmp_gz]
+    xor cl, cl
+    call sb_num
+    pop cx
+    pop ax
+    ret
+
+draw_scene_pk:
+    mov al, [view]
+    mov [vchase], al
+    mov ax, [pk_z]
+    mov word [rowmax], 160
+    mov word [pk_near], 252
+    mov word [sens_y], 248
+    cmp byte [vchase], 0
+    je .v
+    sub ax, CHASE_PK            ; camera behind the car
+    mov word [rowmax], CHASE_ROWS
+    mov word [pk_near], ZKP2/CHASE_ROWS+1
+    mov word [sens_y], 296
+.v: mov [vz], ax
+    call draw_world_pk
+    cmp byte [vchase], 0
+    jne .ch
+    call draw_cockpit
+    jmp .hd
+.ch:
+    call draw_hud_chase
+.hd:
+    call draw_hud_pk
+    mov al, 1
+    cmp word [pk_x], -BAY_X1
+    jge .a
+    xor al, al
+.a: cmp word [pk_x], BAY_X1
+    jle .b
+    mov al, 2
+.b: call draw_lanepanel
+    ret
+
+run_parking:
+    call pk_reset
+    call clear_edges
+    mov si, ip_pk
+    call interp_snap
+    mov word [ticks], 0
+.f: cmp byte [keys_new+1], 0
+    jne .esc
+    call view_key
+    call take_ticks
+    mov cx, ax
+    jcxz .dr
+.u: cmp cx, 1
+    jne .nu
+    mov si, ip_pk
+    call interp_snap
+.nu:
+    call pk_update
+    loop .u
+.dr:
+    mov si, ip_pk
+    call interp_begin
+    call draw_scene_pk
+    mov si, ip_pk
+    call interp_end
+    call present
+    call pk_check_end
+    or al, al
+    jz .f
+    cmp al, 1
+    jne .t
+    mov ax, [time_left]         ; bonus for the time that is left
+    shl ax, 2
+    add [score], ax
+    mov si, s_parked
+    mov byte [msg_col], P_YELLOW
+    jmp .e
+.t: cmp al, 2
+    jne .n
+    mov si, s_timeup
+    mov byte [msg_col], P_RED
+    jmp .e
+.n: cmp al, 3
+    jne .h
+    mov si, s_nofuel
+    mov byte [msg_col], P_RED
+    jmp .e
+.h: mov si, s_hits
+    mov byte [msg_col], P_RED
+.e: call end_screen
+.esc:
+    ret
+
+; ============================================================
+;  DATA
+; ============================================================
+; repeating traffic pattern
+pat_lane    db 0, 2, 1, 2, 0, 1, 1, 0, 2, 0, 1, 2
+pat_gap     dw 0, 300, 120, 520, 60, 380, 200, 450, 90, 260, 0, 340
+
+; parking objects far -> near :  x0, z0, x1, z1, kind (0 car, 1 cone), colour
+; (kind 2 = barrier).  Start at x -200: dodge the cone, line up
+; between the two cones, then stop in a bay with 15 cm a side
+pk_obj:
+    dw -400, 1700, -220, 2130, 0, P_REDC
+    dw  230, 1700,  410, 2130, 0, P_WHITEC
+    dw -150, 1110,  150, 1140, 2, 0          ; barrier at the end of the bay
+    dw -300,  600, -120, 1030, 0, P_GREENC   ; cars right next to the bay
+    dw  120,  620,  300, 1050, 0, P_BLUEC
+    dw -142,  540, -114,  568, 1, 0          ; cones at the bay mouth
+    dw  114,  540,  142,  568, 1, 0
+    dw -280,  320, -252,  348, 1, 0          ; cone in the way at the start
+    dw  200,  380,  228,  408, 1, 0
+
+flip_tab:                       ; bank, offset, bytes in bank, bytes in next bank
+    dw 0, 0, 64000, 0
+    dw 0, 64000, 1536, 62464
+    dw 1, 62464, 3072, 60928
+    dw 2, 60928, 4608, 59392
+
+; buildings: lit, shaded, window, lit window, reflection,
+;            style (0 grid, 1 glass bands, 2 tall slits), awning, height
+bld_tab:
+    db P_GL_L, P_GL_S, P_GLW,   P_WINL, P_GLW2,   1, P_AWB, 12
+    db P_BR_L, P_BR_S, P_WIN,   P_WINL, P_WINH,   0, P_AWR,  7
+    db P_CR_L, P_CR_S, P_WIN,   P_WINL, P_WINH,   2, P_AWG,  9
+    db P_CO_L, P_CO_S, P_GLASS, P_WINL, P_GLASSH, 1, P_AWY, 10
+    db P_TE_L, P_TE_S, P_WIN,   P_WINL, P_WINH,   0, P_AWR,  8
+    db P_BR_L, P_BR_S, P_WIN,   P_WINL, P_WINH,   2, P_AWB,  6
+    db P_GL_L, P_GL_S, P_GLW,   P_WINL, P_GLW2,   2, P_AWG, 13
+    db P_CR_L, P_CR_S, P_WIN,   P_WINL, P_WINH,   0, P_AWY,  7
+
+; clouds: x (0..1023, wraps), y, size
+cloud_tab:
+    dw  40,  40, 3
+    dw 300,  96, 2
+    dw 470,  24, 4
+    dw 700,  70, 3
+    dw 880, 116, 1
+    dw 170, 132, 1
+    dw -1
+; one cloud = puffs: dx, dy, rx, ry (1/4 of the size unit), colour
+puff_tab:
+    db   0,  6, 15, 3, P_CLOUDS
+    db  -9,  1,  6, 5, P_CLOUD
+    db  -2, -3,  8, 7, P_CLOUD
+    db   6, -1,  7, 6, P_CLOUD
+    db  11,  2,  5, 4, P_CLOUD
+    db   0,  3, 14, 3, P_CLOUD
+    db 80h
+
+; far skylines: x, width, height, colour
+hw_city:
+    dw 196, 26, 40, P_HAZ3
+    dw 224, 18, 62, P_HAZ
+    dw 244, 30, 48, P_HAZ3
+    dw 270, 16, 84, P_HAZ2
+    dw 276,  3, 100, P_HAZ2
+    dw 288, 34, 58, P_HAZ
+    dw 318, 22, 92, P_HAZ2
+    dw 342, 28, 66, P_HAZ3
+    dw 368, 18, 50, P_HAZ
+    dw 384, 30, 76, P_HAZ2
+    dw 414, 24, 44, P_HAZ3
+    dw 436, 20, 30, P_HAZ
+    dw -1
+pk_city:
+    dw  10, 34, 46, P_HAZ
+    dw  48, 20, 64, P_HAZ2
+    dw 180, 40, 52, P_HAZ3
+    dw 226, 18, 34, P_HAZ
+    dw 500, 26, 58, P_HAZ2
+    dw 530, 44, 40, P_HAZ3
+    dw 600, 24, 54, P_HAZ
+    dw -1
+
+; fuel cans: lane pattern and gaps
+fpat_lane   db 1, 0, 2, 2, 0, 1
+fpat_gap    dw 900, 1500, 700, 1300, 1100, 1700
+
+; variables blended between game steps
+ip_hw   dw wpos, camf, camc, steer, speed
+        dw cars+2, cars+2+CARSZ, cars+2+2*CARSZ, cars+2+3*CARSZ, fz, 0
+ip_pk   dw pk_x, pk_z, steer, speed, 0
+
+tiny_map    db '0123456789km/hEF',0
+tiny_font   db 7,5,5,5,7, 2,6,2,2,7, 7,1,7,4,7, 7,1,7,1,7, 5,5,7,1,1
+            db 7,4,7,1,7, 7,4,7,5,7, 7,1,1,1,1, 7,5,7,5,7, 7,5,7,1,7
+            db 5,5,6,5,5, 0,7,7,5,5, 1,1,2,4,4, 4,4,6,5,5, 7,4,6,4,7, 7,4,6,4,4
+
+; strings
+s_novbe     db 'This game needs a VESA 640x400x256 video mode (VBE).',13,10,'$'
+s_time      db 'Time',0
+s_e         db 'E',0
+s_f         db 'F',0
+s_s         db 'S',0
+s_d         db 'D',0
+s_r         db 'R',0
+s_l40       db '40',0
+s_l80       db '80',0
+s_l120      db '120',0
+s_l160      db '160',0
+s_kmh       db 'km/h',0
+s_dist      db 'DIST  ',0
+s_of        db ' / 1000 m',0
+s_score     db 'SCORE  ',0
+s_crash     db 'CRASH!  -50',0
+s_touch     db 'TOUCH!  -150',0
+s_touches   db 'TOUCHES  ',0
+s_of3       db ' / 3',0
+s_hits      db 'TOO MANY TOUCHES!',0
+s_fuelup    db 'FUEL +35',0
+s_lowfuel   db 'LOW FUEL!',0
+s_win       db 'LEVEL COMPLETE!',0
+s_timeup    db 'TIME UP!',0
+s_nofuel    db 'OUT OF FUEL!',0
+s_parked    db 'PARKED! WELL DONE',0
+s_press     db 'PRESS ANY KEY',0
+s_title     db 'DR. DRIVING LITE',0
+s_m1        db '1  -  HIGHWAY  (LEVEL 1)',0
+s_m2        db '2  -  PARKING  (LEVEL 2)',0
+s_m3        db 'ESC  -  QUIT',0
+s_m4        db 'UP  SPACE  LEFT  RIGHT  DOWN',0
+s_m5        db 'C  -  CHANGE CAMERA (COCKPIT / BEHIND CAR)',0
+s_banner    db 'PARKING ',7,' LEVEL 2',0
+s_sensor    db 'SENSOR  ',0
+s_m         db ' m',0
+s_p         db 'P',0
+
+needle_tbl:
+    db -45,45, -47,44, -48,43, -49,41
+    db -50,40, -51,38, -53,37, -54,35
+    db -55,33, -56,32, -56,30, -57,28
+    db -58,27, -59,25, -60,23, -60,22
+    db -61,20, -61,18, -62,16, -62,14
+    db -63,12, -63,11, -63,9, -64,7
+    db -64,5, -64,3, -64,1, -64,-1
+    db -64,-3, -64,-4, -64,-6, -63,-8
+    db -63,-10, -63,-12, -63,-14, -62,-16
+    db -62,-17, -61,-19, -60,-21, -60,-23
+    db -59,-24, -58,-26, -58,-28, -57,-30
+    db -56,-31, -55,-33, -54,-35, -53,-36
+    db -52,-38, -51,-39, -49,-41, -48,-42
+    db -47,-43, -46,-45, -44,-46, -43,-47
+    db -42,-49, -40,-50, -39,-51, -37,-52
+    db -36,-53, -34,-54, -32,-55, -31,-56
+    db -29,-57, -27,-58, -26,-59, -24,-59
+    db -22,-60, -20,-61, -19,-61, -17,-62
+    db -15,-62, -13,-63, -11,-63, -9,-63
+    db -8,-64, -6,-64, -4,-64, -2,-64
+    db 0,-64, 2,-64, 4,-64, 6,-64
+    db 8,-64, 9,-63, 11,-63, 13,-63
+    db 15,-62, 17,-62, 19,-61, 20,-61
+    db 22,-60, 24,-59, 26,-59, 27,-58
+    db 29,-57, 31,-56, 32,-55, 34,-54
+    db 36,-53, 37,-52, 39,-51, 40,-50
+    db 42,-49, 43,-47, 44,-46, 46,-45
+    db 47,-43, 48,-42, 49,-41, 51,-39
+    db 52,-38, 53,-36, 54,-35, 55,-33
+    db 56,-31, 57,-30, 58,-28, 58,-26
+    db 59,-24, 60,-23, 60,-21, 61,-19
+    db 62,-17, 62,-16, 63,-14, 63,-12
+    db 63,-10, 63,-8, 64,-6, 64,-4
+    db 64,-3, 64,-1, 64,1, 64,3
+    db 64,5, 64,7, 63,9, 63,11
+    db 63,12, 62,14, 62,16, 61,18
+    db 61,20, 60,22, 60,23, 59,25
+    db 58,27, 57,28, 56,30, 56,32
+    db 55,33, 54,35, 53,37, 51,38
+    db 50,40, 49,41, 48,43, 47,44
+    db 45,45
+rot_tbl:
+    db 0,-64, 6,-64, 12,-63, 19,-61
+    db 24,-59, 30,-56, 36,-53, 41,-49
+    db 45,-45, 49,-41, 53,-36, 56,-30
+    db 59,-24, 61,-19, 63,-12, 64,-6
+    db 64,0, 64,6, 63,12, 61,19
+    db 59,24, 56,30, 53,36, 49,41
+    db 45,45, 41,49, 36,53, 30,56
+    db 24,59, 19,61, 12,63, 6,64
+    db 0,64, -6,64, -12,63, -19,61
+    db -24,59, -30,56, -36,53, -41,49
+    db -45,45, -49,41, -53,36, -56,30
+    db -59,24, -61,19, -63,12, -64,6
+    db -64,0, -64,-6, -63,-12, -61,-19
+    db -59,-24, -56,-30, -53,-36, -49,-41
+    db -45,-45, -41,-49, -36,-53, -30,-56
+    db -24,-59, -19,-61, -12,-63, -6,-64
+
+; ---- variables -------------------------------------------------
+bufseg      dw 0
+f_seg       dw 0
+bank_unit   dw 1
+old9        dd 0
+speed       dw 0
+distance    dw 0
+score       dw 0
+fuel        dw 100
+time_left   dw 100
+dist_acc    dw 0
+fuel_cnt    dw 0
+time_cnt    dw 0
+wpos        dw 0
+zacc        dw 0
+rspeed      dw 0
+rzacc       dw 0
+dz8         dw 0
+camf        dw 1024             ; car x on the road, 1/16 units (1024 per lane)
+camc        dw 1024             ; chase camera x (trails camf)
+camx        dw 1024             ; camera x used for drawing this frame
+view        db 0                ; chosen view: 0 cockpit, 1 behind the car
+vchase      db 0                ; view of the frame being drawn
+p_drawn     db 0
+rowmax      dw 160              ; last ground row drawn
+pk_near     dw 252              ; parking: nearest depth drawn (cm)
+vz          dw 0                ; parking: camera z
+sens_y      dw 248
+cb_tail     dw P_TAIL
+rc_x        dw 0
+rc_y        dw 0
+rc_n        dw 0
+cam_v       dw 0
+cam_tgt     dw 0
+old8        dd 0
+ticks       dw 0
+pit_acc     dw 0
+clip_y1     dw 400              ; rect / ellipse / ray draw rows < clip_y1
+pk_vx       dw 0
+pk_xacc     dw 0
+rdir        db 0, 0
+alpha       dw 256
+fz          dw 6000             ; fuel can depth (1/8 units)
+flane       db 2
+fmsg        db 0
+f_drawn     db 0
+touches     db 0
+fpat        dw 0
+fc_x        dw 0
+fc_y        dw 0
+fc_w        dw 0
+fc_h        dw 0
+fc_t        dw 0
+fc_l        dw 0
+cloud_t     dw 0
+cl_x        dw 0
+cl_y        dw 0
+cl_u        dw 0
+cl_px       dw 0
+cl_py       dw 0
+w_t         dw 0
+w_cc        dw 0
+w_ph        dw 0
+w_sty       dw 0
+w_lim       dw 0
+w_rf        dw 0
+ip_prev     times 12 dw 0
+ip_cur      times 12 dw 0
+ndir        db 0, 0
+thr         db 0                ; throttle 0..16
+brkf        dw 0                ; current braking force
+steer       dw 0
+pat_idx     dw 0
+pk_x        dw 0
+pk_z        dw 0
+old_x       dw 0
+old_z       dw 0
+braking     db 0
+crash_cnt   db 0
+player_lane db 1
+steer_dir   db 0
+gear_c      db 0
+lane_t      db 0
+any_key     db 0
+msg_col     db 0
+msg_si      dw 0
+cars        times NCARS*CARSZ db 0
+
+t_x dw 0
+t_y dw 0
+t_col db 0
+t_bits db 0
+t_rc db 0
+t_sc dw 1
+t_fp dw 0
+tc_x dw 0
+tmp_min db 0
+tmp_gx dw 0
+tmp_gz dw 0
+r_x dw 0
+r_y dw 0
+r_w dw 0
+r_h dw 0
+r_c dw 0
+r_r dw 0
+e_cx dw 0
+e_cy dw 0
+e_rx dw 0
+e_ry dw 0
+e_c dw 0
+d_cx dw 0
+d_cy dw 0
+d_r dw 0
+d_c dw 0
+d_w dw 0
+ry_x dw 0
+ry_y dw 0
+ry_e dw 0
+row_r dw 0
+row_r4 dw 0
+t_hw dw 0
+t_lw dw 0
+t_cx dw 0
+t_ew dw 0
+t_dw dw 0
+t_off dw 0
+t_r dw 0
+bestz dw 0
+c_pal dw 0
+c_lane dw 0
+c_x dw 0
+c_y dw 0
+c_w dw 0
+c_h dw 0
+cb_w dw 0
+cb_h dw 0
+cb_x dw 0
+cb_y dw 0
+cb_cx dw 0
+cb_bot dw 0
+cb_m dw 0
+cb_d dw 0
+cb_l dw 0
+cb_ch dw 0
+cb_in dw 0
+cb_t dw 0
+w_cl dw 0
+w_cr dw 0
+w_pl dw 0
+w_pr dw 0
+w_x dw 0
+w_w dw 0
+w_p dw 0
+w_b dw 0
+w_col dw 0
+w_hb dw 0
+w_bb dw 0
+w_yb dw 0
+w_yt dw 0
+w_wh dw 0
+w_fp dw 0
+w_side dw 0
+bay_rf dw 0
+bay_rn dw 0
+bufptr dw strbuf
+
+keys        times 128 db 0
+keys_new    times 128 db 0
+bon_hw      times 48 dw 0
+wh_o        times 126 db 0
+wh_i        times 126 db 0
+rowseg      times 400 dw 0
+rowoff      times 400 dw 0
+segleft     times 400 db 0
+circ64      times 65 db 0
+strbuf      times 64 db 0
+modeinfo    times 256 db 0
+fontbuf     times 4096 db 0
