@@ -4,6 +4,23 @@ A first-person (and third-person) driving game inspired by **Dr. Driving**, writ
 
 The game has two levels: a **highway** run with traffic and fuel to collect, and a tight **parking** challenge. You can switch between a cockpit view and a camera behind the car at any time.
 
+> **Course project.** This is a pair project for **Computer Organization and Assembly Language (COAL)** at **FAST-NUCES** (National University of Computer and Emerging Sciences).
+
+---
+
+## COAL concepts used
+
+The project puts the course topics into practice:
+
+- **Real-mode segmented memory:** a 256 KB back buffer split across four 64 KB segments, plus a separate segment for the dashboard cache
+- **Interrupt handling:** custom ISRs for the keyboard (INT 9) and the timer (INT 8), installed and restored through DOS INT 21h, with end-of-interrupt sent to the 8259 PIC and the old timer handler chained
+- **Port I/O:** programming the 8253/8254 PIT (ports 40h/43h), reading the keyboard controller (port 60h), and polling the VGA retrace bit (port 3DAh)
+- **BIOS and VESA services:** INT 10h to set video modes, the palette and the bank window, and to read the BIOS font
+- **String instructions:** `rep stosd` / `rep movsd` for fast filling and copying
+- **Fixed-point arithmetic:** speed, positions and the camera stored in 1/16 and 1/8 units, using `mul`, `imul`, `div`, `idiv` and `shrd`
+- **Procedures and the stack:** `pusha` / `popa`, register-based parameters, and NASM local labels and macros
+- **Lookup tables:** rotation and needle angles, a quarter-circle table, and per-row segment/offset tables
+
 ---
 
 ## Features
@@ -32,12 +49,12 @@ The game has two levels: a **highway** run with traffic and fuel to collect, and
 ## Controls
 
 | Where | Key | Action |
-|-------|-----|--------|
-| Menu  | `1` | Highway (level 1) |
-|       | `2` | Parking (level 2) |
-|       |`Esc`| Quit to DOS |
+|---|---|---|
+| Menu | `1` | Highway (level 1) |
+| | `2` | Parking (level 2) |
+| | `Esc` | Quit to DOS |
 | Both levels | `Up` (hold) | Accelerate |
-|       |`Space`| Brake to a stop |
+| | `Space` | Brake to a stop |
 | | `Down` (hold) | Reverse (only when stopped) |
 | | `C` | Switch camera: cockpit / behind the car |
 | | `Esc` | Back to the menu |
@@ -148,4 +165,6 @@ The data section at the end of the file has more tables you can edit:
 
 ## Credits
 
-Inspired by the mobile game *Dr. Driving* by SUD Inc. This is an independent fan project and is not affiliated with or endorsed by the original developers.
+Made as a pair project for the COAL course at FAST-NUCES.
+
+Inspired by the mobile game *Dr. Driving* by SUD Inc. This is a student project for educational purposes only and is not affiliated with or endorsed by the original developers.
